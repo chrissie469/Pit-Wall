@@ -246,7 +246,7 @@ actions:
           - choose:
               - conditions:
                   - condition: template
-                    value_template: "{{ states(track_ent) in ['YELLOW', 'VSC'] }}"
+                    value_template: "{{ states(track_ent) in ['YELLOW', 'VSC', 'SC'] }}"
                 sequence:
                   - action: light.turn_on
                     target:
@@ -257,7 +257,7 @@ actions:
 
               - conditions:
                   - condition: template
-                    value_template: "{{ states(track_ent) in ['RED', 'SC'] }}"
+                    value_template: "{{ states(track_ent) == 'RED' }}"
                 sequence:
                   - action: light.turn_on
                     target:
