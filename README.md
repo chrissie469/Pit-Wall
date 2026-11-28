@@ -130,4 +130,9 @@ Pit Wall is completely free and open-source. If it makes your F1 race weekends m
 
 ---
 
-*Disclaimer: This is an unofficial, non-commercial open-source community project for personal Home Assistant dashboards and is not affiliated with, endorsed by, or sponsored by Formula 1, FIA, or Pirelli.*
+## Disclaimer & Terms of Use
+
+- **Unofficial Community Project:** This is a free, open-source, non-commercial hobbyist card and Blueprint for personal Home Assistant dashboards. It is **not** affiliated with, endorsed by, or sponsored by Formula 1, FIA, Formula One Management (FOM), or Pirelli. All artwork is original vector SVG; all trademarks, team names, and driver names belong to their respective owners.
+- **No Data Hosting or Redistribution:** Pit Wall renders entities locally from your Home Assistant instance (e.g., via `f1_sensor`) and does not directly fetch, host, proxy, or redistribute any live telemetry, audio, or video.
+- **Third-Party Feed Terms:** Users are solely responsible for complying with the Terms of Use of any third-party integration or data source they connect to Home Assistant.
+- **No Warranty:** Provided "as is" under the MIT License; third-party integrations and upstream data sources may change or stop working without notice.
