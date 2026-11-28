@@ -1,17 +1,18 @@
 blueprint:
   name: "Pit Wall — F1 Race & Track Flag Lights"
   description: >
-    Sync any RGB light, WLED strip, Hue Play bar, or HyperHDR/Hyperion TV backlight
-    to live Formula 1 sessions via the f1_sensor integration (Nicxe/f1_sensor).
+    Sync any RGB light, WLED strip, Hue Play bar, Philips Ambilight TV, or HyperHDR/Hyperion
+    TV backlight to live Formula 1 sessions via the f1_sensor integration (Nicxe/f1_sensor).
     Supports track flags (Green, Yellow, VSC, Safety Car, Red), Lights Out,
-    lead changes (in the leader's calibrated team color), and chequered flag
-    celebrations, then automatically restores your lights or resumes TV capture.
+    lead changes (in the leader's calibrated team color, optionally restricted to Race & Sprint),
+    and chequered flag celebrations, then automatically restores your lights or resumes TV capture.
+    Auto-discovers f1_sensor entities across standard and prefixed naming layouts.
   domain: automation
   author: pit-wall-card
   input:
     target_lights:
       name: Race Lights / TV Backlight
-      description: One or more RGB light entities (TV backlight, WLED strip, Hue, Govee, etc.).
+      description: One or more RGB light entities (TV backlight, WLED strip, Hue, Govee, Philips Ambilight, etc.).
       selector:
         entity:
           domain: light
@@ -55,19 +56,22 @@ blueprint:
       name: Return-to-Normal Behavior
       description: >
         Choose "restore" to snapshot & restore normal RGB lights, or "effect" to resume
-        a TV backlight capture effect (e.g. "USB Capture" on HyperHDR/Hyperion).
+        a TV backlight capture effect (e.g. "USB Capture" on HyperHDR/Hyperion or
+        "FOLLOW_VIDEO: NATURAL" on Philips Ambilight TVs).
       default: restore
       selector:
         select:
           options:
             - label: Restore previous light state (WLED / Hue / Govee / RGB)
               value: restore
-            - label: Resume TV capture effect (HyperHDR / Hyperion)
+            - label: Resume TV capture effect (HyperHDR / Hyperion / Philips Ambilight)
               value: effect
 
     capture_effect:
-      name: TV Capture Effect Name (HyperHDR / Hyperion only)
-      description: Effect name to restore when idle_mode is "Resume TV capture effect".
+      name: TV Capture / Idle Effect Name
+      description: >
+        Effect name to restore when idle_mode is "Resume TV capture effect"
+        (e.g. "USB Capture" for HyperHDR/Hyperion, or "FOLLOW_VIDEO: NATURAL" for Philips Ambilight).
       default: USB Capture
       selector:
         text: {}
@@ -75,7 +79,8 @@ blueprint:
     solid_effect:
       name: Solid Color Effect Name (Optional)
       description: >
-        Optional effect name when setting solid flag colors (e.g. "Solid" for HyperHDR/WLED).
+        Optional effect name when setting solid flag colors (e.g. "Solid" for HyperHDR/WLED,
+        or "FOLLOW_COLOR: MANUAL_HUE: Expert" for Philips Ambilight TVs).
         Leave blank for standard RGB lights (Hue, Zigbee, LIFX, etc.).
       default: ""
       selector:
@@ -99,6 +104,15 @@ blueprint:
       selector:
         boolean: {}
 
+    lead_change_race_only:
+      name: Lead Change Flash — Race & Sprint Only
+      description: >
+        When enabled, lead-change flashes only trigger during Race and Sprint sessions
+        so Practice and Qualifying don't constantly flash your lights.
+      default: true
+      selector:
+        boolean: {}
+
     enable_chequered:
       name: Chequered Flag Celebration (White -> Winner's Team Color)
       default: true
@@ -106,35 +120,59 @@ blueprint:
         boolean: {}
 
     track_status_sensor:
-      name: Track Status Sensor
-      default: sensor.f1_track_status
+      name: Track Status Sensor (Optional — Auto-Discovered)
+      description: Leave blank to auto-discover your f1_sensor track status entity.
+      default: ""
       selector:
         entity:
           domain: sensor
 
     session_status_sensor:
-      name: Session Status Sensor
-      default: sensor.f1_session_status
+      name: Session Status Sensor (Optional — Auto-Discovered)
+      description: Leave blank to auto-discover your f1_sensor session status entity.
+      default: ""
+      selector:
+        entity:
+          domain: sensor
+
+    current_session_sensor:
+      name: Current Session Sensor (Optional — Auto-Discovered)
+      description: Used for "Race & Sprint Only" lead-change filtering. Leave blank to auto-discover.
+      default: ""
       selector:
         entity:
           domain: sensor
 
     lap_count_sensor:
-      name: Race Lap Count Sensor
-      default: sensor.f1_race_lap_count
+      name: Race Lap Count Sensor (Optional — Auto-Discovered)
+      description: Leave blank to auto-discover your f1_sensor lap count entity.
+      default: ""
       selector:
         entity:
           domain: sensor
 
     p1_sensor:
-      name: Leader (P1) Sensor
-      default: sensor.f1_drivers_top_three_p1
+      name: Leader (P1) Sensor(s)
+      description: >
+        Default watches both standard and prefixed f1_sensor P1 entities
+        (sensor.f1_top_three_p1, sensor.f1_drivers_top_three_p1, sensor.f1_drivers_f1_top_three_p1).
+        You can also select your exact P1 sensor manually.
+      default:
+        - sensor.f1_top_three_p1
+        - sensor.f1_drivers_top_three_p1
+        - sensor.f1_drivers_f1_top_three_p1
       selector:
         entity:
           domain: sensor
+          multiple: true
 
 mode: restart
 max_exceeded: silent
+
+trigger_variables:
+  track_in: !input track_status_sensor
+  sess_stat_in: !input session_status_sensor
+  lap_in: !input lap_count_sensor
 
 variables:
   lights: !input target_lights
@@ -147,9 +185,45 @@ variables:
   do_flags: !input enable_flags
   do_start: !input enable_lights_out
   do_lead: !input enable_lead_change
+  lead_race_only: !input lead_change_race_only
   do_finish: !input enable_chequered
-  track_ent: !input track_status_sensor
-  p1_ent: !input p1_sensor
+  track_in: !input track_status_sensor
+  sess_stat_in: !input session_status_sensor
+  curr_sess_in: !input current_session_sensor
+  lap_in: !input lap_count_sensor
+  p1_in: !input p1_sensor
+  track_ent: >-
+    {{ track_in if track_in else (
+      states.sensor | map(attribute='entity_id')
+      | select('search', '(^|\.)f1.*_track_status$|_f1_.*_track_status$')
+      | list | first | default('sensor.f1_track_status')
+    ) }}
+  sess_stat_ent: >-
+    {{ sess_stat_in if sess_stat_in else (
+      states.sensor | map(attribute='entity_id')
+      | select('search', '(^|\.)f1.*_session_status$|_f1_.*_session_status$')
+      | list | first | default('sensor.f1_session_status')
+    ) }}
+  curr_sess_ent: >-
+    {{ curr_sess_in if curr_sess_in else (
+      states.sensor | map(attribute='entity_id')
+      | select('search', '(^|\.)f1.*_current_session$|_f1_.*_current_session$')
+      | list | first | default('sensor.f1_current_session')
+    ) }}
+  p1_ent: >-
+    {% if trigger is defined and trigger.id == 'lead_change' and trigger.entity_id is defined %}
+      {{ trigger.entity_id }}
+    {% else %}
+      {% set plist = p1_in if p1_in is list else ([p1_in] if p1_in else []) %}
+      {% set valid = plist | select('has_value') | list | first | default('') %}
+      {% set all_s = states.sensor | map(attribute='entity_id') | list %}
+      {% set exists = plist | select('in', all_s) | list | first | default('') %}
+      {{ valid or exists or (
+        all_s
+        | select('search', '(^|\.)f1.*top_three_p1$|_f1_.*top_three_p1$')
+        | list | first | default('sensor.f1_top_three_p1')
+      ) }}
+    {% endif %}
   led_rgb: >-
     {% set c = state_attr(p1_ent, 'team_color_rgb') %}
     {% set team = state_attr(p1_ent, 'team') | default('') %}
@@ -163,34 +237,74 @@ variables:
     {{ fixes.get(team, c) if c is not none else [255, 255, 255] }}
 
 triggers:
-  - trigger: state
-    entity_id: !input track_status_sensor
-    id: flag
-  - trigger: state
-    entity_id: !input lap_count_sensor
-    to: "1"
+  - trigger: template
+    id: flag_yellow
+    value_template: >-
+      {% set e = track_in if track_in else (
+        states.sensor | map(attribute='entity_id')
+        | select('search', '(^|\.)f1.*_track_status$|_f1_.*_track_status$')
+        | list | first | default('sensor.f1_track_status')
+      ) %}
+      {{ states(e) in ['YELLOW', 'VSC', 'SC'] }}
+  - trigger: template
+    id: flag_red
+    value_template: >-
+      {% set e = track_in if track_in else (
+        states.sensor | map(attribute='entity_id')
+        | select('search', '(^|\.)f1.*_track_status$|_f1_.*_track_status$')
+        | list | first | default('sensor.f1_track_status')
+      ) %}
+      {{ states(e) == 'RED' }}
+  - trigger: template
+    id: flag_clear
+    value_template: >-
+      {% set e = track_in if track_in else (
+        states.sensor | map(attribute='entity_id')
+        | select('search', '(^|\.)f1.*_track_status$|_f1_.*_track_status$')
+        | list | first | default('sensor.f1_track_status')
+      ) %}
+      {{ states(e) == 'CLEAR' }}
+  - trigger: template
     id: race_start
-  - trigger: state
-    entity_id: !input session_status_sensor
-    to: "finished"
+    value_template: >-
+      {% set e = lap_in if lap_in else (
+        states.sensor | map(attribute='entity_id')
+        | select('search', '(^|\.)f1.*_(race_)?lap_count$|_f1_.*_(race_)?lap_count$')
+        | list | first | default('sensor.f1_race_lap_count')
+      ) %}
+      {{ states(e) == '1' }}
+  - trigger: template
     id: chequered
+    value_template: >-
+      {% set e = sess_stat_in if sess_stat_in else (
+        states.sensor | map(attribute='entity_id')
+        | select('search', '(^|\.)f1.*_session_status$|_f1_.*_session_status$')
+        | list | first | default('sensor.f1_session_status')
+      ) %}
+      {{ states(e) == 'finished' }}
   - trigger: state
     entity_id: !input p1_sensor
     attribute: tla
     id: lead_change
-  - trigger: state
-    entity_id: !input session_status_sensor
-    to:
-      - "live"
-      - "pre"
+  - trigger: template
     id: session_begin
-  - trigger: state
-    entity_id: !input session_status_sensor
-    to:
-      - "ended"
-      - "finalised"
-    for: "00:00:30"
+    value_template: >-
+      {% set e = sess_stat_in if sess_stat_in else (
+        states.sensor | map(attribute='entity_id')
+        | select('search', '(^|\.)f1.*_session_status$|_f1_.*_session_status$')
+        | list | first | default('sensor.f1_session_status')
+      ) %}
+      {{ states(e) in ['live', 'pre'] }}
+  - trigger: template
     id: session_end
+    value_template: >-
+      {% set e = sess_stat_in if sess_stat_in else (
+        states.sensor | map(attribute='entity_id')
+        | select('search', '(^|\.)f1.*_session_status$|_f1_.*_session_status$')
+        | list | first | default('sensor.f1_session_status')
+      ) %}
+      {{ states(e) in ['ended', 'finalised'] }}
+    for: "00:00:30"
 
 conditions:
   - condition: template
@@ -236,63 +350,64 @@ actions:
                 target:
                   entity_id: scene.pit_wall_lights_snapshot
 
-      # Track flags
+      # Track flags — Yellow / VSC / Safety Car
       - conditions:
           - condition: trigger
-            id: flag
+            id: flag_yellow
           - condition: template
             value_template: "{{ do_flags }}"
         sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ lights }}"
+            data: >-
+              {{ {'rgb_color': [255, 210, 0], 'brightness_pct': bri}
+                 | combine({'effect': solid_fx} if solid_fx else {}) }}
+
+      # Track flags — Red Flag (session stopped)
+      - conditions:
+          - condition: trigger
+            id: flag_red
+          - condition: template
+            value_template: "{{ do_flags }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ lights }}"
+            data: >-
+              {{ {'rgb_color': [255, 0, 0], 'brightness_pct': bri}
+                 | combine({'effect': solid_fx} if solid_fx else {}) }}
+
+      # Track flags — Green / Clear
+      - conditions:
+          - condition: trigger
+            id: flag_clear
+          - condition: template
+            value_template: "{{ do_flags }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ lights }}"
+            data: >-
+              {{ {'rgb_color': [0, 255, 60], 'brightness_pct': bri}
+                 | combine({'effect': solid_fx} if solid_fx else {}) }}
+          - delay: "00:00:05"
           - choose:
               - conditions:
                   - condition: template
-                    value_template: "{{ states(track_ent) in ['YELLOW', 'VSC', 'SC'] }}"
+                    value_template: "{{ idle_mode == 'effect' }}"
                 sequence:
                   - action: light.turn_on
                     target:
                       entity_id: "{{ lights }}"
-                    data: >-
-                      {{ {'rgb_color': [255, 210, 0], 'brightness_pct': bri}
-                         | combine({'effect': solid_fx} if solid_fx else {}) }}
-
-              - conditions:
-                  - condition: template
-                    value_template: "{{ states(track_ent) == 'RED' }}"
-                sequence:
-                  - action: light.turn_on
-                    target:
-                      entity_id: "{{ lights }}"
-                    data: >-
-                      {{ {'rgb_color': [255, 0, 0], 'brightness_pct': bri}
-                         | combine({'effect': solid_fx} if solid_fx else {}) }}
-
-              - conditions:
-                  - condition: template
-                    value_template: "{{ states(track_ent) == 'CLEAR' }}"
-                sequence:
-                  - action: light.turn_on
-                    target:
-                      entity_id: "{{ lights }}"
-                    data: >-
-                      {{ {'rgb_color': [0, 255, 60], 'brightness_pct': bri}
-                         | combine({'effect': solid_fx} if solid_fx else {}) }}
-                  - delay: "00:00:05"
-                  - choose:
-                      - conditions:
-                          - condition: template
-                            value_template: "{{ idle_mode == 'effect' }}"
-                        sequence:
-                          - action: light.turn_on
-                            target:
-                              entity_id: "{{ lights }}"
-                            data:
-                              effect: "{{ capture_fx }}"
-                              brightness_pct: "{{ bri }}"
-                    default:
-                      - action: scene.turn_on
-                        continue_on_error: true
-                        target:
-                          entity_id: scene.pit_wall_lights_snapshot
+                    data:
+                      effect: "{{ capture_fx }}"
+                      brightness_pct: "{{ bri }}"
+            default:
+              - action: scene.turn_on
+                continue_on_error: true
+                target:
+                  entity_id: scene.pit_wall_lights_snapshot
 
       # Race Start (Lights Out)
       - conditions:
@@ -363,13 +478,14 @@ actions:
                 target:
                   entity_id: scene.pit_wall_lights_snapshot
 
-      # Lead Change (only under green track)
+      # Lead Change (under green track; optionally Race & Sprint only)
       - conditions:
           - condition: trigger
             id: lead_change
           - condition: template
             value_template: >-
               {{ do_lead
+                 and (not lead_race_only or (states(curr_sess_ent) | lower in ['race', 'sprint']))
                  and states(track_ent) == 'CLEAR'
                  and trigger.from_state is not none
                  and trigger.from_state.attributes.tla is not none
