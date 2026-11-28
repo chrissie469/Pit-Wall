@@ -3,7 +3,6 @@
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/M3rg3d0wn)
 [![GitHub Downloads](https://img.shields.io/github/downloads/m3rg3d0wn/Pit-Wall/total?style=for-the-badge&color=E10600&label=Downloads)](https://github.com/m3rg3d0wn/Pit-Wall/releases)
 
-
 An illustrated, zero-dependency Formula 1 Lovelace dashboard card for Home Assistant — plus a companion **Race & Track Flag Lights** Automation Blueprint for TV backlights, WLED strips, Hue Play bars, or any RGB room light.
 
 Built for the [f1_sensor](https://github.com/Nicxe/f1_sensor) HACS integration.
@@ -61,7 +60,7 @@ cards:
 
 ### Optional Configuration
 
-All `f1_sensor` entities default automatically. You can customize the Spoiler Shield defaults or connect your **Race Lights / TV Backlight**:
+All `f1_sensor` entities are **auto-discovered automatically** (works with both `sensor.f1_*` and newer prefixed names like `sensor.f1_race_f1_*` with zero YAML, while still respecting any manual entity overrides). You can customize the Spoiler Shield defaults or connect your **Race Lights / TV Backlight**:
 
 ```yaml
 type: custom:pit-wall-card
@@ -87,7 +86,7 @@ lights:
 
 ## Race & Track Flag Lights Setup (TV Backlight / WLED / Hue / Govee)
 
-Sync your TV backlight or any RGB light strip to live Formula 1 sessions — **Yellow / VSC** turns yellow, **Safety Car / Red Flag** turns red, **Green Flag** flashes 5s green, **Lights Out** holds 3s red on Lap 1, **Lead Changes** flash the new leader's team color, and the **Chequered Flag** celebrates in white + the winner's team color before automatically restoring your lights.
+Sync your TV backlight or any RGB light strip to live Formula 1 sessions — **Yellow / VSC / Safety Car** turns yellow, **Red Flag** (session stopped) turns red, **Green Flag** flashes 5s green, **Lights Out** holds 3s red on Lap 1, **Lead Changes** flash the new leader's team color, and the **Chequered Flag** celebrates in white + the winner's team color before automatically restoring your lights.
 
 ### Step 1: Import the Blueprint
 [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fm3rg3d0wn%2FPit-Wall%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fpit-wall-race-lights.yaml)
@@ -127,3 +126,8 @@ You can now turn your TV LEDs Race Lights **On / Off** directly inside the card'
 Pit Wall is completely free and open-source. If it makes your F1 race weekends more fun and you'd like to support future updates, you can buy me a coffee on Ko-fi:
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/M3rg3d0wn)
+[![GitHub Downloads](https://img.shields.io/github/downloads/m3rg3d0wn/Pit-Wall/total?style=for-the-badge&color=E10600&label=Downloads)](https://github.com/m3rg3d0wn/Pit-Wall/releases)
+
+---
+
+*Disclaimer: This is an unofficial, non-commercial open-source community project for personal Home Assistant dashboards and is not affiliated with, endorsed by, or sponsored by Formula 1, FIA, or Pirelli.*
