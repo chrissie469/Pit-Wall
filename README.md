@@ -1,9 +1,18 @@
 # Pit Wall Card (F1)
-[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/YOUR_KOFI_HANDLE)
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/M3rg3d0wn)
 
 An illustrated, zero-dependency Formula 1 Lovelace dashboard card for Home Assistant — plus a companion **Race & Track Flag Lights** Automation Blueprint for TV backlights, WLED strips, Hue Play bars, or any RGB room light.
 
 Built for the [f1_sensor](https://github.com/Nicxe/f1_sensor) HACS integration.
+
+![Pit Wall Live Session](https://raw.githubusercontent.com/m3rg3d0wn/Pit-Wall/main/screenshots/pit-wall-live.png)
+
+## Screenshots
+
+| Replay, Delay, Spoiler Shield & Race Lights | Race & Track Flag Lights Blueprint |
+| :---: | :---: |
+| ![Settings Drawer & Spoiler Shield](https://raw.githubusercontent.com/m3rg3d0wn/Pit-Wall/main/screenshots/pit-wall-settings-drawer.png) | ![Race & Track Flag Lights](https://raw.githubusercontent.com/m3rg3d0wn/Pit-Wall/main/promo-race-lights.jpg) |
 
 ## Features
 
@@ -108,3 +117,11 @@ lights:
 ```
 
 You can now turn your TV LEDs Race Lights **On / Off** directly inside the card's **Replay & delay** drawer!
+
+---
+
+## Support
+
+Pit Wall is completely free and open-source. If it makes your F1 race weekends more fun and you'd like to support future updates, you can buy me a coffee on Ko-fi:
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/M3rg3d0wn)
