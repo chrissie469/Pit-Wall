@@ -1,4 +1,5 @@
 # Pit Wall Card (F1)
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/YOUR_KOFI_HANDLE)
 
 An illustrated, zero-dependency Formula 1 Lovelace dashboard card for Home Assistant — plus a companion **Race & Track Flag Lights** Automation Blueprint for TV backlights, WLED strips, Hue Play bars, or any RGB room light.
 
