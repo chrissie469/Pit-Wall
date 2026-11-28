@@ -1,4 +1,4 @@
-/* pit-wall-card v1.7.0
+/* pit-wall-card v1.8.0
  * A playful illustrated F1 card: a little floodlit circuit scene where the
  * start lights fill up as race weekend gets closer, the championship top three
  * wait on the grid in team colours, and during a live session (or replay) the
@@ -10,15 +10,17 @@
  * toggle, and per-round Reveal / Re-hide. Modern F1 car artwork with live
  * Pirelli tyre compound sidewalls, automatic f1_sensor entity auto-discovery
  * (supports both sensor.f1_* and newer prefixed sensor.f1_race_f1_* names),
+ * selectable °F / °C temperature units (Auto from HA, °F, or °C),
  * plus optional Race Lights / TV Backlight pill & On/Off toggle.
  * All artwork is original and drawn in code as SVG. Built for the f1_sensor
  * integration (Nicxe/f1_sensor) entity layout.
  */
-const PWC_VERSION = '1.7.0';
+const PWC_VERSION = '1.8.0';
 const PWC_REVEAL_KEY = 'pwc_revealed_rounds_v1';
 const PWC_SHIELD_KEY = 'pwc_shield_enabled_v1';
 const PWC_DELAY_KEY = 'pwc_shield_hours_v1';
 const PWC_SCOPE_KEY = 'pwc_shield_scope_v1';
+const PWC_UNIT_KEY = 'pwc_temp_unit_v1';
 const DEFAULT_SHIELD_SCOPE = { practice: false, quali: true, sprint: true, race: true, standings: true };
 
 /* ---------- helpers ---------- */
@@ -33,6 +35,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': 
 const n1 = (v) => (Math.round(v * 10) / 10).toString();
 const cToF = (c) => (c == null || isNaN(c) ? null : Math.round(c * 9 / 5 + 32));
 const mph = (ms) => (ms == null || isNaN(ms) ? null : Math.round(ms * 2.237));
+const kmh = (ms) => (ms == null || isNaN(ms) ? null : Math.round(ms * 3.6));
 const BAD = ['unavailable', 'unknown', '', null, undefined];
 const shortGP = (n) => String(n || '').replace(/ Grand Prix.*$/i, ' GP');
 const rng = (seed) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
@@ -488,6 +491,7 @@ class PitWallCard extends HTMLElement {
       no_spoiler: 'switch.f1_no_spoiler_mode', token_expires: 'sensor.f1_system_f1_f1tv_token_expires_at',
       leds: '', leds_active: '',
       lights: {},
+      temperature_unit: 'auto',
       spoiler_shield: true, spoiler_delay_hours: 48, race_duration_hours: 2, spoiler_scope: {},
       replay: {}, delay: {},
     };
@@ -503,6 +507,7 @@ class PitWallCard extends HTMLElement {
     this._shieldOn = this._loadShieldOn();
     this._shieldHours = this._loadShieldHours();
     this._shieldScope = this._loadShieldScope();
+    this._tempUnit = this._loadTempUnit();
     this._c.replay = Object.assign({
       status: 'sensor.f1_replay_status', year: 'select.f1_replay_year', session: 'select.f1_replay_session',
       refresh: 'button.f1_replay_refresh_sessions', load: 'button.f1_replay_load', play: 'button.f1_replay_play',
@@ -748,6 +753,36 @@ class PitWallCard extends HTMLElement {
   }
   _saveShieldScope() {
     try { if (typeof localStorage !== 'undefined') localStorage.setItem(PWC_SCOPE_KEY, JSON.stringify(this._shieldScope || DEFAULT_SHIELD_SCOPE)); } catch (_) {}
+  }
+  _normUnit(u) {
+    const s = String(u || 'auto').trim().toLowerCase();
+    if (s === 'c' || s === '°c' || s === 'celsius' || s === 'metric') return 'C';
+    if (s === 'f' || s === '°f' || s === 'fahrenheit' || s === 'imperial') return 'F';
+    return 'auto';
+  }
+  _loadTempUnit() {
+    const cfg = this._normUnit(this._c.temperature_unit);
+    if (this._rawConfig && this._rawConfig.temperature_unit != null) {
+      try {
+        const saved = typeof localStorage !== 'undefined' && localStorage.getItem(PWC_UNIT_KEY);
+        if (saved) return this._normUnit(saved);
+      } catch (_) {}
+      return cfg;
+    }
+    try {
+      const raw = typeof localStorage !== 'undefined' && localStorage.getItem(PWC_UNIT_KEY);
+      if (raw) return this._normUnit(raw);
+    } catch (_) {}
+    return cfg;
+  }
+  _saveTempUnit() {
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem(PWC_UNIT_KEY, this._tempUnit || 'auto'); } catch (_) {}
+  }
+  _useCelsius() {
+    if (this._tempUnit === 'C') return true;
+    if (this._tempUnit === 'F') return false;
+    const haU = this._hass && this._hass.config && this._hass.config.unit_system && this._hass.config.unit_system.temperature;
+    return String(haU || '').toUpperCase().includes('C');
   }
   _sessShielded(name, sc) {
     const s = String(name || '').trim();
@@ -1193,8 +1228,15 @@ class PitWallCard extends HTMLElement {
     if (circ) rows.push(['Circuit', circ]);
     const tt = this._v(c.track_time);
     if (!BAD.includes(tt)) rows.push(['Track time', `${tt}${this._a(c.track_time, 'offset_from_home') ? ' (' + this._a(c.track_time, 'offset_from_home').replace('.0h', ' h') + ')' : ''}`]);
-    const rt = cToF(Number(this._a(w, 'race_temperature')));
-    if (rt != null) rows.push(['Race forecast', `${rt}°F · ${this._a(w, 'race_precipitation_probability') ?? 0}% rain · ${mph(Number(this._a(w, 'race_wind_speed'))) ?? '?'} mph`]);
+    const rawTemp = this._a(w, 'race_temperature');
+    const cVal = rawTemp != null && !isNaN(Number(rawTemp)) ? Number(rawTemp) : null;
+    if (cVal != null) {
+      const useC = this._useCelsius();
+      const tempTxt = useC ? `${Math.round(cVal)}°C` : `${cToF(cVal)}°F`;
+      const rawWind = this._a(w, 'race_wind_speed');
+      const windVal = rawWind != null && !isNaN(Number(rawWind)) ? (useC ? `${kmh(Number(rawWind))} km/h` : `${mph(Number(rawWind))} mph`) : '?';
+      rows.push(['Race forecast', `${tempTxt} · ${this._a(w, 'race_precipitation_probability') ?? 0}% rain · ${windVal}`]);
+    }
     const top = (this._a(nr, 'top_5_driver_wins_here') || [])[0];
     const held = this._a(nr, 'races_held_here');
     if (top) rows.push(['Most wins', `${top.driver_name} · ${top.wins}${held ? ' of ' + held : ''}`]);
@@ -1278,6 +1320,9 @@ class PitWallCard extends HTMLElement {
         <p>${!this._shieldOn ? `Shield mode is off — all sessions, results, and standings show normally.` : (sp.inWindow && !sp.revealed ? `Shielding ${esc(this._scopeSummary(this._shieldScope))} for ${esc(shortGP(sp.raceName))} — reveals automatically in ${esc(this._fmtShieldLeft(sp.remainingMs))}.` : (sp.inWindow && sp.revealed ? `${esc(shortGP(sp.raceName))} manually revealed (${esc(this._fmtShieldLeft(sp.remainingMs))} left in window). Next race week will auto-shield again.` : `Armed for ${esc(this._scopeSummary(this._shieldScope))} — stays hidden until ${esc(delayLbl)} after the race ends.`))}</p>
       </div>
       ${this._st(c.lights && c.lights.toggle) ? `<div class="sec"><h4>${esc((c.lights && c.lights.label) || 'Race Lights')}<span class="sp"></span><button class="b ${this._v(c.lights.toggle) === 'on' ? 'on' : ''}" data-toggle="${esc(c.lights.toggle)}">${this._v(c.lights.toggle) === 'on' ? 'On' : 'Off'}</button></h4><p>Sync your TV backlight or RGB lights with live track flags and race moments.</p></div>` : ''}
+      <div class="sec"><h4>Forecast Units<span class="sp"></span><span style="text-transform:none;letter-spacing:0">${this._useCelsius() ? '°C / km/h' : '°F / mph'}</span></h4>
+        <div class="btns">${[['auto', 'Auto (HA)'], ['F', '°F / mph'], ['C', '°C / km/h']].map(([u, lbl]) => `<button class="b ${this._tempUnit === u ? 'sel' : ''}" data-unit="${u}">${esc(lbl)}</button>`).join('')}</div>
+      </div>
       ${this._st(c.no_spoiler) ? `<div class="sec"><h4>Live no-spoiler mode<span class="sp"></span><button class="b ${ns ? 'on' : ''}" data-toggle="${esc(c.no_spoiler)}">${ns ? 'On' : 'Off'}</button></h4><p>While on, live timing stays off during sessions, so the lights and this card won't follow the session.</p></div>` : ''}
     </div>`;
     if (html !== this._sheetHtml) {
@@ -1346,6 +1391,14 @@ class PitWallCard extends HTMLElement {
         this._render();
         this._say(`${k.charAt(0).toUpperCase() + k.slice(1)} shield ${this._shieldScope[k] ? 'on' : 'off'}`);
       }
+      return;
+    }
+    if ((el = t('[data-unit]'))) {
+      e.stopPropagation();
+      this._tempUnit = this._normUnit(el.dataset.unit);
+      this._saveTempUnit();
+      this._render();
+      this._say(`Units: ${this._tempUnit === 'auto' ? 'Auto (' + (this._useCelsius() ? '°C' : '°F') + ')' : (this._tempUnit === 'C' ? '°C / km/h' : '°F / mph')}`);
       return;
     }
     if ((el = t('[data-press]'))) { this._call('button', 'press', { entity_id: el.dataset.press }); this._say('Sent'); return; }

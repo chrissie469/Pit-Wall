@@ -65,6 +65,7 @@ All `f1_sensor` entities are **auto-discovered automatically** (works with both 
 ```yaml
 type: custom:pit-wall-card
 title: Pit Wall
+temperature_unit: auto        # auto (matches HA system units), F (°F / mph), or C (°C / km/h) — also switchable in UI drawer
 spoiler_shield: true          # Default On/Off state for new browsers
 spoiler_delay_hours: 48       # Default post-race hide duration (1–168)
 spoiler_scope:                # Default categories to shield
@@ -139,8 +140,6 @@ Pit Wall is completely free and open-source. If it makes your F1 race weekends m
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/M3rg3d0wn)
 [![GitHub Downloads](https://img.shields.io/github/downloads/m3rg3d0wn/Pit-Wall/total?style=for-the-badge&color=E10600&label=Downloads)](https://github.com/m3rg3d0wn/Pit-Wall/releases)
-
----
 
 ## Disclaimer & Terms of Use
 
