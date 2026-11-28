@@ -1,0 +1,405 @@
+blueprint:
+  name: "Pit Wall — F1 Race & Track Flag Lights"
+  description: >
+    Sync any RGB light, WLED strip, Hue Play bar, or HyperHDR/Hyperion TV backlight
+    to live Formula 1 sessions via the f1_sensor integration (Nicxe/f1_sensor).
+    Supports track flags (Green, Yellow, VSC, Safety Car, Red), Lights Out,
+    lead changes (in the leader's calibrated team color), and chequered flag
+    celebrations, then automatically restores your lights or resumes TV capture.
+  domain: automation
+  author: pit-wall-card
+  input:
+    target_lights:
+      name: Race Lights / TV Backlight
+      description: One or more RGB light entities (TV backlight, WLED strip, Hue, Govee, etc.).
+      selector:
+        entity:
+          domain: light
+          multiple: true
+
+    tv_guard_entity:
+      name: TV Power Guard (Optional)
+      description: >
+        Optional media_player, binary_sensor, or switch that must be ON (or not off/standby)
+        for race lights to trigger. Leave blank to run whenever a session is active.
+      default: ""
+      selector:
+        entity:
+          domain:
+            - binary_sensor
+            - media_player
+            - switch
+            - input_boolean
+
+    enable_toggle:
+      name: Master Enable Toggle (Optional)
+      description: >
+        Optional input_boolean to turn Race Lights on/off from your Pit Wall card
+        (wire the same entity to lights.toggle in pit-wall-card YAML).
+      default: ""
+      selector:
+        entity:
+          domain: input_boolean
+
+    brightness_pct:
+      name: Light Brightness (%)
+      default: 100
+      selector:
+        number:
+          min: 10
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
+
+    idle_mode:
+      name: Return-to-Normal Behavior
+      description: >
+        Choose "restore" to snapshot & restore normal RGB lights, or "effect" to resume
+        a TV backlight capture effect (e.g. "USB Capture" on HyperHDR/Hyperion).
+      default: restore
+      selector:
+        select:
+          options:
+            - label: Restore previous light state (WLED / Hue / Govee / RGB)
+              value: restore
+            - label: Resume TV capture effect (HyperHDR / Hyperion)
+              value: effect
+
+    capture_effect:
+      name: TV Capture Effect Name (HyperHDR / Hyperion only)
+      description: Effect name to restore when idle_mode is "Resume TV capture effect".
+      default: USB Capture
+      selector:
+        text: {}
+
+    solid_effect:
+      name: Solid Color Effect Name (Optional)
+      description: >
+        Optional effect name when setting solid flag colors (e.g. "Solid" for HyperHDR/WLED).
+        Leave blank for standard RGB lights (Hue, Zigbee, LIFX, etc.).
+      default: ""
+      selector:
+        text: {}
+
+    enable_flags:
+      name: Track Flags (Yellow / VSC / Safety Car / Red / Green)
+      default: true
+      selector:
+        boolean: {}
+
+    enable_lights_out:
+      name: Race Start ("Lights Out" Red on Lap 1)
+      default: true
+      selector:
+        boolean: {}
+
+    enable_lead_change:
+      name: Lead Change Flash (New Leader's Team Color)
+      default: true
+      selector:
+        boolean: {}
+
+    enable_chequered:
+      name: Chequered Flag Celebration (White -> Winner's Team Color)
+      default: true
+      selector:
+        boolean: {}
+
+    track_status_sensor:
+      name: Track Status Sensor
+      default: sensor.f1_track_status
+      selector:
+        entity:
+          domain: sensor
+
+    session_status_sensor:
+      name: Session Status Sensor
+      default: sensor.f1_session_status
+      selector:
+        entity:
+          domain: sensor
+
+    lap_count_sensor:
+      name: Race Lap Count Sensor
+      default: sensor.f1_race_lap_count
+      selector:
+        entity:
+          domain: sensor
+
+    p1_sensor:
+      name: Leader (P1) Sensor
+      default: sensor.f1_drivers_top_three_p1
+      selector:
+        entity:
+          domain: sensor
+
+mode: restart
+max_exceeded: silent
+
+variables:
+  lights: !input target_lights
+  tv_guard: !input tv_guard_entity
+  en_toggle: !input enable_toggle
+  bri: !input brightness_pct
+  idle_mode: !input idle_mode
+  capture_fx: !input capture_effect
+  solid_fx: !input solid_effect
+  do_flags: !input enable_flags
+  do_start: !input enable_lights_out
+  do_lead: !input enable_lead_change
+  do_finish: !input enable_chequered
+  track_ent: !input track_status_sensor
+  p1_ent: !input p1_sensor
+  led_rgb: >-
+    {% set c = state_attr(p1_ent, 'team_color_rgb') %}
+    {% set team = state_attr(p1_ent, 'team') | default('') %}
+    {% set fixes = {
+      'Ferrari': [255, 0, 0],
+      'McLaren': [255, 60, 0],
+      'Red Bull Racing': [40, 80, 255],
+      'Aston Martin': [3, 122, 104],
+      'Aston Martin Aramco': [3, 122, 104]
+    } %}
+    {{ fixes.get(team, c) if c is not none else [255, 255, 255] }}
+
+triggers:
+  - trigger: state
+    entity_id: !input track_status_sensor
+    id: flag
+  - trigger: state
+    entity_id: !input lap_count_sensor
+    to: "1"
+    id: race_start
+  - trigger: state
+    entity_id: !input session_status_sensor
+    to: "finished"
+    id: chequered
+  - trigger: state
+    entity_id: !input p1_sensor
+    attribute: tla
+    id: lead_change
+  - trigger: state
+    entity_id: !input session_status_sensor
+    to:
+      - "live"
+      - "pre"
+    id: session_begin
+  - trigger: state
+    entity_id: !input session_status_sensor
+    to:
+      - "ended"
+      - "finalised"
+    for: "00:00:30"
+    id: session_end
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ en_toggle == '' or is_state(en_toggle, 'on') }}
+  - condition: template
+    value_template: >-
+      {{ tv_guard == '' or states(tv_guard) not in ['off', 'standby', 'unavailable', 'unknown'] }}
+
+actions:
+  - choose:
+      # Snapshot lights before the session starts (for "restore" mode)
+      - conditions:
+          - condition: trigger
+            id: session_begin
+          - condition: template
+            value_template: "{{ idle_mode == 'restore' }}"
+        sequence:
+          - action: scene.create
+            data:
+              scene_id: pit_wall_lights_snapshot
+              snapshot_entities: "{{ lights }}"
+
+      # Restore lights when the session fully ends
+      - conditions:
+          - condition: trigger
+            id: session_end
+        sequence:
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: "{{ idle_mode == 'effect' }}"
+                sequence:
+                  - action: light.turn_on
+                    target:
+                      entity_id: "{{ lights }}"
+                    data:
+                      effect: "{{ capture_fx }}"
+                      brightness_pct: "{{ bri }}"
+            default:
+              - action: scene.turn_on
+                continue_on_error: true
+                target:
+                  entity_id: scene.pit_wall_lights_snapshot
+
+      # Track flags
+      - conditions:
+          - condition: trigger
+            id: flag
+          - condition: template
+            value_template: "{{ do_flags }}"
+        sequence:
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: "{{ states(track_ent) in ['YELLOW', 'VSC'] }}"
+                sequence:
+                  - action: light.turn_on
+                    target:
+                      entity_id: "{{ lights }}"
+                    data: >-
+                      {{ {'rgb_color': [255, 210, 0], 'brightness_pct': bri}
+                         | combine({'effect': solid_fx} if solid_fx else {}) }}
+
+              - conditions:
+                  - condition: template
+                    value_template: "{{ states(track_ent) in ['RED', 'SC'] }}"
+                sequence:
+                  - action: light.turn_on
+                    target:
+                      entity_id: "{{ lights }}"
+                    data: >-
+                      {{ {'rgb_color': [255, 0, 0], 'brightness_pct': bri}
+                         | combine({'effect': solid_fx} if solid_fx else {}) }}
+
+              - conditions:
+                  - condition: template
+                    value_template: "{{ states(track_ent) == 'CLEAR' }}"
+                sequence:
+                  - action: light.turn_on
+                    target:
+                      entity_id: "{{ lights }}"
+                    data: >-
+                      {{ {'rgb_color': [0, 255, 60], 'brightness_pct': bri}
+                         | combine({'effect': solid_fx} if solid_fx else {}) }}
+                  - delay: "00:00:05"
+                  - choose:
+                      - conditions:
+                          - condition: template
+                            value_template: "{{ idle_mode == 'effect' }}"
+                        sequence:
+                          - action: light.turn_on
+                            target:
+                              entity_id: "{{ lights }}"
+                            data:
+                              effect: "{{ capture_fx }}"
+                              brightness_pct: "{{ bri }}"
+                    default:
+                      - action: scene.turn_on
+                        continue_on_error: true
+                        target:
+                          entity_id: scene.pit_wall_lights_snapshot
+
+      # Race Start (Lights Out)
+      - conditions:
+          - condition: trigger
+            id: race_start
+          - condition: template
+            value_template: "{{ do_start }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ lights }}"
+            data: >-
+              {{ {'rgb_color': [255, 0, 0], 'brightness_pct': bri}
+                 | combine({'effect': solid_fx} if solid_fx else {}) }}
+          - delay: "00:00:03"
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: "{{ idle_mode == 'effect' }}"
+                sequence:
+                  - action: light.turn_on
+                    target:
+                      entity_id: "{{ lights }}"
+                    data:
+                      effect: "{{ capture_fx }}"
+                      brightness_pct: "{{ bri }}"
+            default:
+              - action: scene.turn_on
+                continue_on_error: true
+                target:
+                  entity_id: scene.pit_wall_lights_snapshot
+
+      # Chequered Flag
+      - conditions:
+          - condition: trigger
+            id: chequered
+          - condition: template
+            value_template: "{{ do_finish }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ lights }}"
+            data: >-
+              {{ {'rgb_color': [255, 255, 255], 'brightness_pct': bri}
+                 | combine({'effect': solid_fx} if solid_fx else {}) }}
+          - delay: "00:00:03"
+          - action: light.turn_on
+            target:
+              entity_id: "{{ lights }}"
+            data: >-
+              {{ {'rgb_color': led_rgb, 'brightness_pct': bri}
+                 | combine({'effect': solid_fx} if solid_fx else {}) }}
+          - delay: "00:00:20"
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: "{{ idle_mode == 'effect' }}"
+                sequence:
+                  - action: light.turn_on
+                    target:
+                      entity_id: "{{ lights }}"
+                    data:
+                      effect: "{{ capture_fx }}"
+                      brightness_pct: "{{ bri }}"
+            default:
+              - action: scene.turn_on
+                continue_on_error: true
+                target:
+                  entity_id: scene.pit_wall_lights_snapshot
+
+      # Lead Change (only under green track)
+      - conditions:
+          - condition: trigger
+            id: lead_change
+          - condition: template
+            value_template: >-
+              {{ do_lead
+                 and states(track_ent) == 'CLEAR'
+                 and trigger.from_state is not none
+                 and trigger.from_state.attributes.tla is not none
+                 and trigger.to_state.attributes.tla is not none
+                 and trigger.from_state.attributes.tla != trigger.to_state.attributes.tla }}
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ lights }}"
+            data: >-
+              {{ {'rgb_color': led_rgb, 'brightness_pct': bri}
+                 | combine({'effect': solid_fx} if solid_fx else {}) }}
+          - delay: "00:00:05"
+          - if:
+              - condition: template
+                value_template: "{{ states(track_ent) == 'CLEAR' }}"
+            then:
+              - choose:
+                  - conditions:
+                      - condition: template
+                        value_template: "{{ idle_mode == 'effect' }}"
+                    sequence:
+                      - action: light.turn_on
+                        target:
+                          entity_id: "{{ lights }}"
+                        data:
+                          effect: "{{ capture_fx }}"
+                          brightness_pct: "{{ bri }}"
+                default:
+                  - action: scene.turn_on
+                    continue_on_error: true
+                    target:
+                      entity_id: scene.pit_wall_lights_snapshot

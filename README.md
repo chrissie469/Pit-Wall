@@ -1,0 +1,109 @@
+# Pit Wall Card (F1)
+
+An illustrated, zero-dependency Formula 1 Lovelace dashboard card for Home Assistant — plus a companion **Race & Track Flag Lights** Automation Blueprint for TV backlights, WLED strips, Hue Play bars, or any RGB room light.
+
+Built for the [f1_sensor](https://github.com/Nicxe/f1_sensor) HACS integration.
+
+## Features
+
+- **Animated Floodlit Circuit Scene:** Day / dusk / night sky matched to real track time, live weather clouds & rain, start gantry lights that count down race week, flag-waving marshal, scrolling Race Control LED ticker, and animated modern F1 cars.
+- **Live Pirelli Tyre Compounds:** Car sidewalls automatically show each driver's real compound (`Soft` red, `Medium` yellow, `Hard` white, `Inter` green, `Wet` blue).
+- **Race-Week Spoiler Shield:**
+  - Automatically hides selected sessions and results until a customizable post-race delay (default **48h**, configurable from **6h** to **7d** right in the card UI).
+  - Pick exactly what to shield: **Practice**, **Quali**, **Sprint**, **Race**, and/or **Standings**.
+  - Master **On / Off** toggle and per-round **Reveal now / Re-hide** buttons (saved per device in `localStorage`).
+- **Replay & Live Delay Controls:** Built-in sheet for `f1_sensor` replay playback, TV delay calibration, Live No-Spoiler Mode, and optional **Race Lights** toggle.
+- **Companion Automation Blueprint:** Sync TV backlights (HyperHDR / Hyperion) or any RGB/WLED/Hue light to live track flags, Lights Out, lead changes, and chequered flag celebrations.
+
+---
+
+## Installation
+
+### 1. Prerequisites
+Install and configure the **[f1_sensor](https://github.com/Nicxe/f1_sensor)** integration via HACS.
+
+### 2. Install the Card via HACS (Recommended)
+1. Open **HACS** → **Frontend** → top-right menu (**⋮**) → **Custom repositories**.
+2. Paste `https://github.com/m3rg3d0wn/Pit-Wall` and choose category **Dashboard** (or **Lovelace**).
+3. Install **Pit Wall Card (F1)** and reload your browser.
+
+### Manual Installation
+1. Copy `pit-wall-card.js` to `/config/www/pit-wall-card.js`.
+2. In Home Assistant: **Settings → Dashboards → (⋮) Resources → Add Resource**:
+   - **URL:** `/local/pit-wall-card.js`
+   - **Resource type:** JavaScript Module
+
+---
+
+## Dashboard Usage
+
+Best displayed in a **Panel** view so the circuit and side panels fill the screen cleanly:
+
+```yaml
+type: panel
+path: f1
+icon: mdi:flag
+cards:
+  - type: custom:pit-wall-card
+```
+
+### Optional Configuration
+
+All `f1_sensor` entities default automatically. You can customize the Spoiler Shield defaults or connect your **Race Lights / TV Backlight**:
+
+```yaml
+type: custom:pit-wall-card
+title: Pit Wall
+spoiler_shield: true          # Default On/Off state for new browsers
+spoiler_delay_hours: 48       # Default post-race hide duration (1–168)
+spoiler_scope:                # Default categories to shield
+  practice: false             # FP1 / FP2 / FP3
+  quali: true                 # Qualifying & Sprint Qualifying
+  sprint: true                # Sprint
+  race: true                  # Race, Podium, Season winner dot
+  standings: true             # Championship Standings & Grid cars
+
+# Optional: Race Lights / TV Backlight status pill + On/Off toggle in Replay & delay
+lights:
+  entity: light.tv_backlight            # Light entity (shows live color pill when active)
+  label: TV Backlight                   # Custom pill label (default: "Race Lights")
+  toggle: input_boolean.f1_race_lights  # Optional input_boolean or automation to toggle On/Off
+  active: input_boolean.f1_race_lights  # Optional boolean indicating effect is currently active
+```
+
+---
+
+## Race & Track Flag Lights Setup (TV Backlight / WLED / Hue / Govee)
+
+Sync your TV backlight or any RGB light strip to live Formula 1 sessions — **Yellow / VSC** turns yellow, **Safety Car / Red Flag** turns red, **Green Flag** flashes 5s green, **Lights Out** holds 3s red on Lap 1, **Lead Changes** flash the new leader's team color, and the **Chequered Flag** celebrates in white + the winner's team color before automatically restoring your lights.
+
+### Step 1: Import the Blueprint
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fm3rg3d0wn%2FPit-Wall%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fpit-wall-race-lights.yaml)
+
+Or import manually:
+1. In Home Assistant, go to **Settings → Automations & Scenes → Blueprints**.
+2. Click **Import Blueprint** (bottom right).
+3. Paste `https://github.com/m3rg3d0wn/Pit-Wall/blob/main/blueprints/automation/pit-wall-race-lights.yaml` and click **Preview → Import Blueprint**.
+
+### Step 2: Create the Automation
+Click **Create Automation** on **Pit Wall — F1 Race & Track Flag Lights** and fill in:
+1. **Race Lights / TV Backlight:** Select your TV LED strip, HyperHDR/Hyperion light entity, WLED strip, Hue Play bars, or any RGB light(s).
+2. **TV Power Guard *(optional)*:** Select your TV (`media_player` or power `binary_sensor`) so lights only trigger while your TV is actually on.
+3. **Return-to-Normal Behavior:**
+   - **Standard RGB / WLED / Hue / Govee:** Choose **Restore previous light state** (snapshots your lights before the session and restores them automatically).
+   - **HyperHDR / Hyperion TV Backlight:** Choose **Resume TV capture effect**, set **TV Capture Effect Name** to `USB Capture` (or your capture effect name), and set **Solid Color Effect Name** to `Solid`.
+4. **Master Enable Toggle *(optional)*:** Leave blank, or create an Input Boolean helper (**Settings → Devices & Services → Helpers → Create Helper → Toggle**, e.g. `F1 Race Lights` → `input_boolean.f1_race_lights`) and select it here.
+5. Leave the `f1_sensor` entity fields at their defaults and click **Save**.
+
+### Step 3: Add the On/Off Toggle & Color Pill to Pit Wall Card *(optional)*
+Add a `lights:` block to your `pit-wall-card` YAML:
+
+```yaml
+type: custom:pit-wall-card
+lights:
+  entity: light.your_tv_leds             # Shows live color pill in header when active
+  label: TV Backlight                    # Label for the pill & drawer toggle
+  toggle: input_boolean.f1_race_lights   # Or automation.pit_wall_f1_race_track_flag_lights
+```
+
+You can now turn your TV LEDs Race Lights **On / Off** directly inside the card's **Replay & delay** drawer!
