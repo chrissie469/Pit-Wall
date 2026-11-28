@@ -18,13 +18,15 @@ Built for the [f1_sensor](https://github.com/Nicxe/f1_sensor) HACS integration.
 ## Features
 
 - **Animated Floodlit Circuit Scene:** Day / dusk / night sky matched to real track time, live weather clouds & rain, start gantry lights that count down race week, flag-waving marshal, scrolling Race Control LED ticker, and animated modern F1 cars.
+- **Live Timing Tower & Full-Field View:** Shows live top 3 with automatic fallback to `driver_positions` when `top_three` sensors aren't available, plus a one-click **Full field / Top 3** toggle.
 - **Live Pirelli Tyre Compounds:** Car sidewalls automatically show each driver's real compound (`Soft` red, `Medium` yellow, `Hard` white, `Inter` green, `Wet` blue).
+- **Metric & Imperial Forecast Units:** Automatically respects your Home Assistant system units (`°C / km/h` or `°F / mph`), with an in-card switcher and YAML override.
 - **Race-Week Spoiler Shield:**
   - Automatically hides selected sessions and results until a customizable post-race delay (default **48h**, configurable from **6h** to **7d** right in the card UI).
   - Pick exactly what to shield: **Practice**, **Quali**, **Sprint**, **Race**, and/or **Standings**.
   - Master **On / Off** toggle and per-round **Reveal now / Re-hide** buttons (saved per device in `localStorage`).
 - **Replay & Live Delay Controls:** Built-in sheet for `f1_sensor` replay playback, TV delay calibration, Live No-Spoiler Mode, and optional **Race Lights** toggle.
-- **Companion Automation Blueprint:** Sync TV backlights (HyperHDR / Hyperion) or any RGB/WLED/Hue light to live track flags, Lights Out, lead changes, and chequered flag celebrations.
+- **Companion Automation Blueprint:** Sync TV backlights (HyperHDR / Hyperion / Philips Ambilight) or any RGB/WLED/Hue light to live track flags, Lights Out, Race/Sprint lead changes, and chequered flag celebrations.
 
 ---
 
@@ -65,7 +67,8 @@ All `f1_sensor` entities are **auto-discovered automatically** (works with both 
 ```yaml
 type: custom:pit-wall-card
 title: Pit Wall
-temperature_unit: auto        # auto (matches HA system units), F (°F / mph), or C (°C / km/h) — also switchable in UI drawer
+temperature_unit: auto        # auto (matches HA system units), F (°F / mph), or C (°C / km/h) — alias: units: metric | imperial
+show_full_tower: false        # Show full field timing tower by default during live sessions (also toggleable in UI)
 spoiler_shield: true          # Default On/Off state for new browsers
 spoiler_delay_hours: 48       # Default post-race hide duration (1–168)
 spoiler_scope:                # Default categories to shield
@@ -103,9 +106,11 @@ Click **Create Automation** on **Pit Wall — F1 Race & Track Flag Lights** and 
 2. **TV Power Guard *(optional)*:** Select your TV (`media_player` or power `binary_sensor`) so lights only trigger while your TV is actually on.
 3. **Return-to-Normal Behavior:**
    - **Standard RGB / WLED / Hue / Govee:** Choose **Restore previous light state** (snapshots your lights before the session and restores them automatically).
-   - **HyperHDR / Hyperion TV Backlight:** Choose **Resume TV capture effect**, set **TV Capture Effect Name** to `USB Capture` (or your capture effect name), and set **Solid Color Effect Name** to `Solid`.
-4. **Master Enable Toggle *(optional)*:** Leave blank, or create an Input Boolean helper (**Settings → Devices & Services → Helpers → Create Helper → Toggle**, e.g. `F1 Race Lights` → `input_boolean.f1_race_lights`) and select it here.
-5. Leave the `f1_sensor` entity fields at their defaults and click **Save**.
+   - **HyperHDR / Hyperion TV Backlight:** Choose **Resume TV capture effect**, set **TV Capture / Idle Effect Name** to `USB Capture` (or your capture effect name), and set **Solid Color Effect Name** to `Solid`.
+   - **Philips Ambilight TV:** Choose **Resume TV capture effect**, set **Solid Color Effect Name** to `FOLLOW_COLOR: MANUAL_HUE: Expert`, and set **TV Capture / Idle Effect Name** to `FOLLOW_VIDEO: NATURAL`.
+4. **Lead Change Filtering:** **Lead Change Flash — Race & Sprint Only** is enabled by default so Practice and Qualifying don't trigger constant flashes. Turn it off if you want flashes in every session.
+5. **Master Enable Toggle *(optional)*:** Leave blank, or create an Input Boolean helper (**Settings → Devices & Services → Helpers → Create Helper → Toggle**, e.g. `F1 Race Lights` → `input_boolean.f1_race_lights`) and select it here.
+6. Leave the `f1_sensor` entity fields at their defaults (track status, session status, current session, lap count, and standard/prefixed P1 sensors are **auto-discovered automatically**) and click **Save**.
 
 ### Step 3: Add the On/Off Toggle & Color Pill to Pit Wall Card *(optional)*
 Add a `lights:` block to your `pit-wall-card` YAML:

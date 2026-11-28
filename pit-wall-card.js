@@ -1,4 +1,4 @@
-/* pit-wall-card v1.8.0
+/* pit-wall-card v1.9.0
  * A playful illustrated F1 card: a little floodlit circuit scene where the
  * start lights fill up as race weekend gets closer, the championship top three
  * wait on the grid in team colours, and during a live session (or replay) the
@@ -10,17 +10,20 @@
  * toggle, and per-round Reveal / Re-hide. Modern F1 car artwork with live
  * Pirelli tyre compound sidewalls, automatic f1_sensor entity auto-discovery
  * (supports both sensor.f1_* and newer prefixed sensor.f1_race_f1_* names),
- * selectable °F / °C temperature units (Auto from HA, °F, or °C),
+ * selectable °F / °C forecast units (Auto from HA, °F/mph, or °C/km/h),
+ * timing tower driver_positions fallback + full-field toggle, graceful
+ * unavailable-feed handling with season calendar fallback,
  * plus optional Race Lights / TV Backlight pill & On/Off toggle.
  * All artwork is original and drawn in code as SVG. Built for the f1_sensor
  * integration (Nicxe/f1_sensor) entity layout.
  */
-const PWC_VERSION = '1.8.0';
+const PWC_VERSION = '1.9.0';
 const PWC_REVEAL_KEY = 'pwc_revealed_rounds_v1';
 const PWC_SHIELD_KEY = 'pwc_shield_enabled_v1';
 const PWC_DELAY_KEY = 'pwc_shield_hours_v1';
 const PWC_SCOPE_KEY = 'pwc_shield_scope_v1';
 const PWC_UNIT_KEY = 'pwc_temp_unit_v1';
+const PWC_TOWER_KEY = 'pwc_tower_full_v1';
 const DEFAULT_SHIELD_SCOPE = { practice: false, quali: true, sprint: true, race: true, standings: true };
 
 /* ---------- helpers ---------- */
@@ -327,9 +330,15 @@ text-shadow:0 1px 0 #B8BCCB,0 2px 0 #9DA2B3,0 3px 0 #82889B,0 6px 10px rgba(0,0,
 .bar{height:8px;border-radius:4px;background:rgba(255,255,255,.12);margin-top:8px;overflow:hidden}
 .bar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#E10600,#FF6A5E)}
 .tower{display:grid;gap:5px;margin-top:10px}
+.tower.full{max-height:280px;overflow-y:auto;scrollbar-width:thin;padding-right:4px;gap:4px}
 .tower .r{display:grid;grid-template-columns:22px 4px 1fr auto;align-items:center;gap:8px;font-size:14px;font-weight:700}
+.tower.full .r{font-size:12.5px}
 .tower .r i{height:18px;border-radius:2px}
+.tower.full .r i{height:15px}
 .tower .r small{font-weight:500;color:#9EA3B5;font-size:12px;font-variant-numeric:tabular-nums}
+.tower-bar{display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:8px}
+.tower-tog{font:inherit;font-size:11px;font-weight:700;border:0;border-radius:999px;padding:3px 9px;cursor:pointer;background:rgba(255,255,255,.09);color:#C9CCD8}
+.tower-tog:hover{background:rgba(255,255,255,.16);color:#fff}
 .rc{font-size:12px;margin-top:8px;color:#C9CCD8;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .wk{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:6px}
 .wk .s{border-radius:12px;padding:7px 4px 6px;text-align:center;background:rgba(255,255,255,.05);font-size:11px;line-height:1.25}
@@ -487,11 +496,14 @@ class PitWallCard extends HTMLElement {
       session_status: 'sensor.f1_session_status', current_session: 'sensor.f1_current_session', track_status: 'sensor.f1_track_status',
       safety_car: 'binary_sensor.f1_safety_car', lap_count: 'sensor.f1_race_lap_count', time_remaining: 'sensor.f1_session_session_time_remaining',
       race_control: 'sensor.f1_officials_race_control', top_three: ['sensor.f1_drivers_top_three_p1', 'sensor.f1_drivers_top_three_p2', 'sensor.f1_drivers_top_three_p3'],
+      driver_positions: 'sensor.f1_driver_positions',
+      season_calendar: 'calendar.f1_season_calendar',
       current_tyres: 'sensor.f1_drivers_current_tyres',
       no_spoiler: 'switch.f1_no_spoiler_mode', token_expires: 'sensor.f1_system_f1_f1tv_token_expires_at',
       leds: '', leds_active: '',
       lights: {},
       temperature_unit: 'auto',
+      show_full_tower: false,
       spoiler_shield: true, spoiler_delay_hours: 48, race_duration_hours: 2, spoiler_scope: {},
       replay: {}, delay: {},
     };
@@ -508,6 +520,7 @@ class PitWallCard extends HTMLElement {
     this._shieldHours = this._loadShieldHours();
     this._shieldScope = this._loadShieldScope();
     this._tempUnit = this._loadTempUnit();
+    this._towerFull = this._loadTowerFull();
     this._c.replay = Object.assign({
       status: 'sensor.f1_replay_status', year: 'select.f1_replay_year', session: 'select.f1_replay_session',
       refresh: 'button.f1_replay_refresh_sessions', load: 'button.f1_replay_load', play: 'button.f1_replay_play',
@@ -577,6 +590,8 @@ class PitWallCard extends HTMLElement {
     resolveKey(c, 'lap_count', raw, 'sensor', ['race_lap_count', 'lap_count'], true);
     resolveKey(c, 'time_remaining', raw, 'sensor', ['session_time_remaining', 'time_remaining'], true);
     resolveKey(c, 'race_control', raw, 'sensor', ['officials_race_control', 'race_control'], true);
+    resolveKey(c, 'driver_positions', raw, 'sensor', ['drivers_driver_positions', 'driver_positions'], true);
+    resolveKey(c, 'season_calendar', raw, 'calendar', ['season_calendar'], true);
     resolveKey(c, 'current_tyres', raw, 'sensor', ['drivers_current_tyres', 'current_tyres'], true);
     resolveKey(c, 'no_spoiler', raw, 'switch', ['no_spoiler_mode'], true);
     resolveKey(c, 'token_expires', raw, 'sensor', ['f1tv_token_expires_at', 'token_expires_at'], false);
@@ -618,7 +633,7 @@ class PitWallCard extends HTMLElement {
     const c = this._c;
     return [c.next_race, c.weather, c.track_time, c.race_week, c.season, c.season_results, c.last_race, c.driver_standings,
       c.constructor_standings, c.driver_list, c.session_status, c.current_session, c.track_status, c.safety_car, c.lap_count,
-      c.time_remaining, c.race_control, ...c.top_three, c.current_tyres, c.no_spoiler, c.token_expires,
+      c.time_remaining, c.race_control, ...c.top_three, c.driver_positions, c.season_calendar, c.current_tyres, c.no_spoiler, c.token_expires,
       c.lights.entity, c.lights.active, c.lights.toggle,
       ...Object.values(c.replay), ...Object.values(c.delay)].filter(Boolean);
   }
@@ -646,14 +661,21 @@ class PitWallCard extends HTMLElement {
 
   _teams() {
     if (this._teamCache && this._teamCache.k === this._v(this._c.driver_list) + this._v(this._c.driver_standings)) return this._teamCache;
-    const byTla = {}, byTeam = {};
-    (this._a(this._c.driver_list, 'drivers') || []).forEach((d) => { byTla[d.tla] = { color: d.team_color || '#888', num: d.racing_number, team: d.team, name: d.last_name }; });
+    const byTla = {}, byTeam = {}, byNum = {};
+    const dlRaw = this._a(this._c.driver_list, 'drivers') || [];
+    const dlArr = Array.isArray(dlRaw) ? dlRaw : Object.values(dlRaw || {});
+    dlArr.forEach((d) => {
+      if (!d) return;
+      const info = { tla: d.tla, color: d.team_color || '#888', num: d.racing_number, team: d.team, name: d.last_name };
+      if (d.tla) byTla[d.tla] = info;
+      if (d.racing_number != null) byNum[String(d.racing_number)] = info;
+    });
     (this._a(this._c.driver_standings, 'driver_standings') || []).forEach((r) => {
       const code = r.Driver && r.Driver.code, con = r.Constructors && r.Constructors[0];
       if (con && byTla[code] && !byTeam[con.constructorId]) byTeam[con.constructorId] = byTla[code].color;
     });
     Object.keys(TEAM_FALLBACK).forEach((k) => { if (!byTeam[k]) byTeam[k] = TEAM_FALLBACK[k]; });
-    this._teamCache = { k: this._v(this._c.driver_list) + this._v(this._c.driver_standings), byTla, byTeam };
+    this._teamCache = { k: this._v(this._c.driver_list) + this._v(this._c.driver_standings), byTla, byTeam, byNum };
     return this._teamCache;
   }
   _drv(tla, conId) {
@@ -695,13 +717,79 @@ class PitWallCard extends HTMLElement {
     const key = String(hit.compound || '').toUpperCase();
     return TYRE_COLORS[key] || hit.compound_color || '#E10600';
   }
+  _latestLap(d) {
+    if (!d) return '';
+    if (d.in_pit) return 'PIT';
+    if (d.retired || d.stopped) return 'OUT';
+    const direct = d.last_lap_time || d.lap_time || d.best_lap_time || d.gap_to_leader || d.interval;
+    if (direct && !BAD.includes(String(direct))) return String(direct);
+    const lt = d.lap_times;
+    if (Array.isArray(lt) && lt.length) {
+      const last = lt[lt.length - 1];
+      return typeof last === 'object' ? (last.time || last.lap_time || '') : String(last || '');
+    }
+    if (lt && typeof lt === 'object') {
+      const ks = Object.keys(lt).sort((a, b) => Number(a) - Number(b));
+      const v = ks.length ? lt[ks[ks.length - 1]] : '';
+      if (v && !BAD.includes(String(v))) return String(v);
+    }
+    return '';
+  }
+  _positions() {
+    const raw = this._a(this._c.driver_positions, 'drivers');
+    if (!raw) return [];
+    const list = Array.isArray(raw)
+      ? raw
+      : (typeof raw === 'object' ? Object.entries(raw).map(([k, v]) => (v && typeof v === 'object' ? Object.assign({ _k: k }, v) : null)) : []);
+    const teams = this._teams();
+    const out = [];
+    list.forEach((d) => {
+      if (!d) return;
+      const pos = Number(d.current_position ?? d.position ?? d.pos);
+      if (!isFinite(pos) || pos <= 0) return;
+      const numRaw = d.racing_number ?? d.driver_number ?? d.number ?? d._k;
+      const byNum = numRaw != null ? teams.byNum[String(numRaw)] : null;
+      const tla = d.tla || d.code || d.driver_code || (byNum && byNum.tla) || (numRaw != null ? `#${numRaw}` : '');
+      if (!tla) return;
+      const info = this._drv(tla);
+      out.push({
+        pos,
+        tla,
+        color: d.team_color || (byNum && byNum.color) || info.color,
+        num: numRaw || info.num || '',
+        lap: this._latestLap(d),
+        team: d.team || d.team_name || (byNum && byNum.team) || info.team,
+        tyre: this._tyreColor(tla),
+      });
+    });
+    out.sort((a, b) => a.pos - b.pos);
+    return out;
+  }
   _top3() {
-    return this._c.top_three.map((e) => {
+    const t3 = this._c.top_three.map((e, i) => {
       if (!this._ok(e)) return null;
       const a = this._st(e).attributes || {};
       const tla = a.tla || this._v(e);
-      return { tla, color: a.team_color || this._drv(tla).color, num: a.racing_number || this._drv(tla).num, lap: a.lap_time, team: a.team, tyre: this._tyreColor(tla) };
+      if (BAD.includes(tla)) return null;
+      return { pos: i + 1, tla, color: a.team_color || this._drv(tla).color, num: a.racing_number || this._drv(tla).num, lap: a.lap_time, team: a.team, tyre: this._tyreColor(tla) };
     }).filter(Boolean);
+    if (t3.length >= 3) return t3;
+    const pos = this._positions();
+    if (!pos.length) return t3;
+    if (!t3.length) return pos.slice(0, 3);
+    const merged = pos.slice(0, 3);
+    t3.forEach((d) => { if (d.pos >= 1 && d.pos <= 3) merged[d.pos - 1] = Object.assign({}, merged[d.pos - 1] || {}, d); });
+    return merged.filter(Boolean);
+  }
+  _field(top) {
+    const pos = this._positions();
+    if (!pos.length) return top;
+    const merged = pos.slice();
+    top.forEach((d, idx) => {
+      if (!d) return;
+      if (merged[idx] && merged[idx].tla === d.tla && d.lap) merged[idx] = Object.assign({}, merged[idx], { lap: d.lap });
+    });
+    return merged;
   }
 
   _loadRevealed() {
@@ -761,22 +849,27 @@ class PitWallCard extends HTMLElement {
     return 'auto';
   }
   _loadTempUnit() {
-    const cfg = this._normUnit(this._c.temperature_unit);
-    if (this._rawConfig && this._rawConfig.temperature_unit != null) {
-      try {
-        const saved = typeof localStorage !== 'undefined' && localStorage.getItem(PWC_UNIT_KEY);
-        if (saved) return this._normUnit(saved);
-      } catch (_) {}
-      return cfg;
-    }
+    const rawCfg = this._rawConfig && (this._rawConfig.temperature_unit ?? this._rawConfig.units);
+    const cfg = this._normUnit(rawCfg != null ? rawCfg : this._c.temperature_unit);
     try {
-      const raw = typeof localStorage !== 'undefined' && localStorage.getItem(PWC_UNIT_KEY);
-      if (raw) return this._normUnit(raw);
+      const saved = typeof localStorage !== 'undefined' && localStorage.getItem(PWC_UNIT_KEY);
+      if (saved) return this._normUnit(saved);
     } catch (_) {}
     return cfg;
   }
   _saveTempUnit() {
     try { if (typeof localStorage !== 'undefined') localStorage.setItem(PWC_UNIT_KEY, this._tempUnit || 'auto'); } catch (_) {}
+  }
+  _loadTowerFull() {
+    try {
+      const raw = typeof localStorage !== 'undefined' && localStorage.getItem(PWC_TOWER_KEY);
+      if (raw === '1' || raw === 'true') return true;
+      if (raw === '0' || raw === 'false') return false;
+    } catch (_) {}
+    return !!this._c.show_full_tower;
+  }
+  _saveTowerFull() {
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem(PWC_TOWER_KEY, this._towerFull ? '1' : '0'); } catch (_) {}
   }
   _useCelsius() {
     if (this._tempUnit === 'C') return true;
@@ -935,7 +1028,8 @@ class PitWallCard extends HTMLElement {
     }
     const raceName = this._a(c.next_race, 'race_name') || 'Next race';
     const round = this._a(c.next_race, 'round');
-    const total = (this._a(c.season, 'races') || []).length || this._v(c.season);
+    const rawTotal = (this._a(c.season, 'races') || []).length || this._v(c.season);
+    const total = BAD.includes(rawTotal) ? '' : rawTotal;
     const raceWeek = this._v(c.race_week) === 'on';
     const daysToRace = Number(this._a(c.race_week, 'days_until_next_race'));
     const raceS = wk.find((s) => s.key === 'race');
@@ -1129,8 +1223,27 @@ class PitWallCard extends HTMLElement {
     return (d ? u(d, 'days') : '') + u(h, 'hrs') + u(mi, 'min') + (d ? '' : u(se, 'sec')) +
       `<div class="lbl"><span class="muted">until</span><b>${esc(s.long)}</b><span class="muted">${esc(this._when(s.start))}</span></div>`;
   }
+  _calendarFallback(now) {
+    const cal = this._c.season_calendar;
+    if (!cal || !this._st(cal) || BAD.includes(this._v(cal))) return null;
+    const msg = this._a(cal, 'message');
+    const stRaw = this._a(cal, 'start_time');
+    if (!msg || !stRaw) return null;
+    const start = new Date(String(stRaw).replace(' ', 'T'));
+    if (isNaN(start) || start < new Date(now.getTime() - 3 * 3600e3)) return null;
+    const parts = String(msg).split(' - ');
+    return {
+      raceName: parts[0] || msg,
+      sessionName: parts[1] || 'Upcoming session',
+      start,
+      location: this._a(cal, 'location') || '',
+    };
+  }
   _nextStatus(now, raceName, nextS, raceS) {
     const c = this._c;
+    const nrState = this._v(c.next_race);
+    const nrUnavailable = BAD.includes(nrState) && !this._a(c.next_race, 'race_name');
+    const calFb = !nextS && nrUnavailable ? this._calendarFallback(now) : null;
     const cc = this._a(c.next_race, 'country_code');
     const flagUrl = this._a(c.next_race, 'country_flag_url');
     const flagEl = flagUrl ? `<img src="${esc(flagUrl)}" alt="" onerror="this.outerHTML='<span class=cc>${esc(String(cc || '').toUpperCase())}</span>'">` : `<span class="cc">${esc(String(cc || 'F1').toUpperCase())}</span>`;
@@ -1144,10 +1257,22 @@ class PitWallCard extends HTMLElement {
     if (this._v(c.no_spoiler) === 'on' && this._v(c.race_week) === 'on') {
       warn += `<div class="warnrow" data-act="sheet">${ICON.warn}<span>No-spoiler mode is on. It blocks the live timing feed during sessions.</span></div>`;
     }
+    const titleTxt = calFb ? calFb.raceName : (nrUnavailable ? 'Schedule unavailable' : raceName);
+    let bodyHTML;
+    if (nextS) {
+      bodyHTML = `<div class="cd" id="cd">${this._cdHTML(nextS, now)}</div>`;
+    } else if (calFb) {
+      const fbSess = { long: calFb.sessionName, start: calFb.start };
+      bodyHTML = `<div class="cd">${this._cdHTML(fbSess, now)}</div><div class="line muted">Schedule feed temporarily unavailable · showing calendar fallback</div>`;
+    } else if (nrUnavailable) {
+      bodyHTML = '<div class="line muted">Schedule data temporarily unavailable. Waiting for f1_sensor…</div>';
+    } else {
+      bodyHTML = '<div class="line muted">Season complete. See you next year!</div>';
+    }
     const raceLine = raceS && nextS && nextS.key !== 'race' ? `<div class="line muted">Lights out <b style="color:#F2F3F7">${esc(this._when(raceS.start))}</b>${this._a(c.next_race, 'scheduled_laps') ? ` · ${esc(this._a(c.next_race, 'scheduled_laps'))} laps` : ''}</div>` : '';
-    return `<div class="panel status" data-act="more" data-e="${esc(c.next_race)}"><div class="k">Next up</div>
-      <div class="gp">${flagEl}<b>${esc(raceName)}</b></div>
-      ${nextS ? `<div class="cd" id="cd">${this._cdHTML(nextS, now)}</div>` : '<div class="line muted">Season complete. See you next year!</div>'}
+    return `<div class="panel status" data-act="more" data-e="${esc(calFb ? c.season_calendar : c.next_race)}"><div class="k">Next up</div>
+      <div class="gp">${flagEl}<b>${esc(titleTxt)}</b></div>
+      ${bodyHTML}
       ${raceLine}${warn}</div>`;
   }
   _liveStatus(mode, top, sp) {
@@ -1168,10 +1293,16 @@ class PitWallCard extends HTMLElement {
     const rc = this._v(c.race_control);
     const head = mode === 'finished' ? `<span class="flagchip" style="background:#F4F4F4;color:#14161C">🏁 Chequered</span>` :
       `<span class="dot"></span><b style="color:#FF5A4F">${mode === 'live' ? 'LIVE' : mode === 'suspended' ? 'SUSPENDED' : mode === 'break' ? 'BREAK' : 'STARTING SOON'}</b>`;
+    const field = this._field(top);
+    const hasMore = field.length > 3;
+    const shown = this._towerFull ? field : field.slice(0, 3);
+    const towerHTML = shown.length
+      ? `${hasMore ? `<div class="tower-bar"><span class="muted" style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase">${this._towerFull ? `Timing tower (${field.length})` : 'Top 3'}</span><button class="tower-tog" data-tower-toggle="1">${this._towerFull ? 'Show Top 3' : `Full field (${field.length})`}</button></div>` : ''}<div class="tower${this._towerFull && hasMore ? ' full' : ''}">${shown.map((d, i) => `<div class="r"><span>${d.pos || (i + 1)}</span><i style="background:${d.color}"></i><span>${esc(d.tla)} <small>${esc(d.team || '')}</small></span><small>${esc(d.lap || '')}</small></div>`).join('')}</div>`
+      : '<div class="line muted">Waiting for timing data…</div>';
     return `<div class="panel status"><div class="livehead">${head}<b style="font-size:17px">${esc(sess)}</b><span class="sp" style="flex:1"></span>${flagTxt && mode !== 'finished' ? `<span class="flagchip ${esc(track)}">${esc(flagTxt)}</span>` : ''}</div>
       <div class="line">${lap && !BAD.includes(lap) ? `<b>Lap ${esc(lap)}${tl ? ' / ' + esc(tl) : ''}</b>` : ''}${rem ? `<span class="muted">${esc(rem)} left</span>` : ''}</div>
       ${pct ? `<div class="bar"><i style="width:${n1(pct)}%"></i></div>` : ''}
-      ${top.length ? `<div class="tower">${top.map((d, i) => `<div class="r"><span>${i + 1}</span><i style="background:${d.color}"></i><span>${esc(d.tla)} <small>${esc(d.team || '')}</small></span><small>${esc(d.lap || '')}</small></div>`).join('')}</div>` : '<div class="line muted">Waiting for timing data…</div>'}
+      ${towerHTML}
       ${!BAD.includes(rc) && mode !== 'finished' ? `<div class="rc">📻 ${esc(rc)}</div>` : ''}</div>`;
   }
   _standings(sp) {
@@ -1399,6 +1530,13 @@ class PitWallCard extends HTMLElement {
       this._saveTempUnit();
       this._render();
       this._say(`Units: ${this._tempUnit === 'auto' ? 'Auto (' + (this._useCelsius() ? '°C' : '°F') + ')' : (this._tempUnit === 'C' ? '°C / km/h' : '°F / mph')}`);
+      return;
+    }
+    if ((el = t('[data-tower-toggle]'))) {
+      e.stopPropagation();
+      this._towerFull = !this._towerFull;
+      this._saveTowerFull();
+      this._render();
       return;
     }
     if ((el = t('[data-press]'))) { this._call('button', 'press', { entity_id: el.dataset.press }); this._say('Sent'); return; }
