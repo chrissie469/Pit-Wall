@@ -1,4 +1,4 @@
-/* pit-wall-card v1.6.2
+/* pit-wall-card v1.7.0
  * A playful illustrated F1 card: a little floodlit circuit scene where the
  * start lights fill up as race weekend gets closer, the championship top three
  * wait on the grid in team colours, and during a live session (or replay) the
@@ -8,12 +8,13 @@
  * Race-week Spoiler Shield: user-configurable scope (Practice, Quali, Sprint,
  * Race, Standings), configurable post-race delay (default 48h), master On/Off
  * toggle, and per-round Reveal / Re-hide. Modern F1 car artwork with live
- * Pirelli tyre compound sidewalls, plus optional Race Lights / TV Backlight
- * pill & On/Off toggle.
+ * Pirelli tyre compound sidewalls, automatic f1_sensor entity auto-discovery
+ * (supports both sensor.f1_* and newer prefixed sensor.f1_race_f1_* names),
+ * plus optional Race Lights / TV Backlight pill & On/Off toggle.
  * All artwork is original and drawn in code as SVG. Built for the f1_sensor
  * integration (Nicxe/f1_sensor) entity layout.
  */
-const PWC_VERSION = '1.6.2';
+const PWC_VERSION = '1.7.0';
 const PWC_REVEAL_KEY = 'pwc_revealed_rounds_v1';
 const PWC_SHIELD_KEY = 'pwc_shield_enabled_v1';
 const PWC_DELAY_KEY = 'pwc_shield_hours_v1';
@@ -490,6 +491,7 @@ class PitWallCard extends HTMLElement {
       spoiler_shield: true, spoiler_delay_hours: 48, race_duration_hours: 2, spoiler_scope: {},
       replay: {}, delay: {},
     };
+    this._rawConfig = Object.assign({}, config || {});
     this._c = Object.assign({}, d, config || {});
     this._c.lights = Object.assign({
       entity: this._c.leds || '',
@@ -511,6 +513,7 @@ class PitWallCard extends HTMLElement {
       value: 'number.f1_live_delay', reference: 'select.f1_live_delay_reference',
       calibrate: 'switch.f1_delay_calibration', match: 'button.f1_match_live_delay',
     }, (config || {}).delay || {});
+    this._discoveredCount = -1;
     this._tab = this._tab || 'drivers';
     if (this._c.height_offset != null) this.style.setProperty('--pw-offset', `${Number(this._c.height_offset) || 0}px`);
     this._built = false;
@@ -524,9 +527,83 @@ class PitWallCard extends HTMLElement {
   }
   disconnectedCallback() { clearInterval(this._timer); this._timer = null; }
 
+  _autoDiscover(h) {
+    if (!h || !h.states) return;
+    const keys = Object.keys(h.states);
+    if (keys.length === this._discoveredCount) return;
+    this._discoveredCount = keys.length;
+    const raw = this._rawConfig || {};
+    const find = (dom, suffixes, needF1 = true) => {
+      const domPrefix = `${dom}.`;
+      const cand = keys.filter((k) => k.startsWith(domPrefix));
+      const f1Cand = cand.filter((k) => /(^|\.)(f1|formula)[_0-9]|_f1_/i.test(k));
+      for (const sfx of suffixes) {
+        const tail = `_${sfx}`;
+        const hitF1 = f1Cand.find((k) => k.endsWith(tail));
+        if (hitF1) return hitF1;
+        if (!needF1) {
+          const hitAny = cand.find((k) => k.endsWith(tail));
+          if (hitAny) return hitAny;
+        }
+      }
+      return null;
+    };
+    const resolveKey = (obj, prop, rawObj, dom, suffixes, needF1 = true) => {
+      if (rawObj && rawObj[prop]) return; // respect explicit user YAML override
+      if (obj[prop] && h.states[obj[prop]]) return; // default already exists
+      const hit = find(dom, suffixes, needF1);
+      if (hit) obj[prop] = hit;
+    };
+    const c = this._c;
+    resolveKey(c, 'next_race', raw, 'sensor', ['next_race'], true);
+    resolveKey(c, 'weather', raw, 'sensor', ['weather'], true);
+    resolveKey(c, 'track_time', raw, 'sensor', ['race_track_time', 'track_time'], true);
+    resolveKey(c, 'race_week', raw, 'binary_sensor', ['race_week'], true);
+    resolveKey(c, 'season', raw, 'sensor', ['current_season'], true);
+    resolveKey(c, 'season_results', raw, 'sensor', ['season_results'], true);
+    resolveKey(c, 'last_race', raw, 'sensor', ['last_race_results'], true);
+    resolveKey(c, 'driver_standings', raw, 'sensor', ['driver_standings'], true);
+    resolveKey(c, 'constructor_standings', raw, 'sensor', ['constructor_standings'], true);
+    resolveKey(c, 'driver_list', raw, 'sensor', ['driver_list'], true);
+    resolveKey(c, 'session_status', raw, 'sensor', ['session_status'], true);
+    resolveKey(c, 'current_session', raw, 'sensor', ['current_session'], true);
+    resolveKey(c, 'track_status', raw, 'sensor', ['track_status'], true);
+    resolveKey(c, 'safety_car', raw, 'binary_sensor', ['safety_car'], true);
+    resolveKey(c, 'lap_count', raw, 'sensor', ['race_lap_count', 'lap_count'], true);
+    resolveKey(c, 'time_remaining', raw, 'sensor', ['session_time_remaining', 'time_remaining'], true);
+    resolveKey(c, 'race_control', raw, 'sensor', ['officials_race_control', 'race_control'], true);
+    resolveKey(c, 'current_tyres', raw, 'sensor', ['drivers_current_tyres', 'current_tyres'], true);
+    resolveKey(c, 'no_spoiler', raw, 'switch', ['no_spoiler_mode'], true);
+    resolveKey(c, 'token_expires', raw, 'sensor', ['f1tv_token_expires_at', 'token_expires_at'], false);
+    if (!raw.top_three) {
+      ['p1', 'p2', 'p3'].forEach((p, idx) => {
+        if (c.top_three[idx] && h.states[c.top_three[idx]]) return;
+        const hit = find('sensor', [`top_three_${p}`, `drivers_top_three_${p}`], true);
+        if (hit) c.top_three[idx] = hit;
+      });
+    }
+    const rr = raw.replay || {};
+    resolveKey(c.replay, 'status', rr, 'sensor', ['replay_status'], true);
+    resolveKey(c.replay, 'year', rr, 'select', ['replay_year'], true);
+    resolveKey(c.replay, 'session', rr, 'select', ['replay_session'], true);
+    resolveKey(c.replay, 'refresh', rr, 'button', ['replay_refresh_sessions'], true);
+    resolveKey(c.replay, 'load', rr, 'button', ['replay_load'], true);
+    resolveKey(c.replay, 'play', rr, 'button', ['replay_play'], true);
+    resolveKey(c.replay, 'pause', rr, 'button', ['replay_pause'], true);
+    resolveKey(c.replay, 'stop', rr, 'button', ['replay_stop'], true);
+    resolveKey(c.replay, 'back', rr, 'button', ['replay_back_30'], true);
+    resolveKey(c.replay, 'forward', rr, 'button', ['replay_forward_30'], true);
+    const rd = raw.delay || {};
+    resolveKey(c.delay, 'value', rd, 'number', ['live_delay'], true);
+    resolveKey(c.delay, 'reference', rd, 'select', ['live_delay_reference'], true);
+    resolveKey(c.delay, 'calibrate', rd, 'switch', ['delay_calibration'], true);
+    resolveKey(c.delay, 'match', rd, 'button', ['match_live_delay'], true);
+  }
+
   set hass(h) {
     this._hass = h;
     if (!this._built) this._build();
+    this._autoDiscover(h);
     const ids = this._watchIds();
     const sig = ids.map((e) => { const s = h.states[e]; return s ? s.state + '|' + s.last_updated : '-'; }).join(';');
     if (sig !== this._sig) { this._sig = sig; this._render(); }
