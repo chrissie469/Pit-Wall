@@ -6,13 +6,13 @@ An illustrated, zero-dependency Formula 1 Lovelace dashboard card for Home Assis
 
 Built for the [f1_sensor](https://github.com/Nicxe/f1_sensor) HACS integration.
 
-![Pit Wall Live Session](https://raw.githubusercontent.com/m3rg3d0wn/Pit-Wall/main/screenshots/pit-wall-live.png)
+![Pit Wall Live Session](pit-wall-live.png)
 
 ## Screenshots
 
 | Replay, Delay, Spoiler Shield & Race Lights | Race & Track Flag Lights Blueprint |
 | :---: | :---: |
-| ![Settings Drawer & Spoiler Shield](https://raw.githubusercontent.com/m3rg3d0wn/Pit-Wall/main/screenshots/pit-wall-settings-drawer.png) | ![Race & Track Flag Lights](https://raw.githubusercontent.com/m3rg3d0wn/Pit-Wall/main/promo-race-lights.jpg) |
+| ![Settings Drawer & Spoiler Shield](pit-wall-settings-drawer.png) | ![Race & Track Flag Lights](promo-race-lights.jpg) |
 
 ## Features
 
