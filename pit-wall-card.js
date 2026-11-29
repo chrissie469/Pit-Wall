@@ -1,4 +1,4 @@
-/* pit-wall-card v1.9.1
+/* pit-wall-card v1.10.0
  * A playful illustrated F1 card: a little floodlit circuit scene where the
  * start lights fill up as race weekend gets closer, the championship top three
  * wait on the grid in team colours, and during a live session (or replay) the
@@ -17,7 +17,7 @@
  * All artwork is original and drawn in code as SVG. Built for the f1_sensor
  * integration (Nicxe/f1_sensor) entity layout.
  */
-const PWC_VERSION = '1.9.1';
+const PWC_VERSION = '1.10.0';
 const PWC_REVEAL_KEY = 'pwc_revealed_rounds_v1';
 const PWC_SHIELD_KEY = 'pwc_shield_enabled_v1';
 const PWC_DELAY_KEY = 'pwc_shield_hours_v1';
@@ -497,6 +497,7 @@ class PitWallCard extends HTMLElement {
       constructor_standings: 'sensor.f1_constructor_standings', driver_list: 'sensor.f1_driver_list',
       session_status: 'sensor.f1_session_status', current_session: 'sensor.f1_current_session', track_status: 'sensor.f1_track_status',
       safety_car: 'binary_sensor.f1_safety_car', lap_count: 'sensor.f1_race_lap_count', time_remaining: 'sensor.f1_session_session_time_remaining',
+      time_elapsed: 'sensor.f1_session_session_time_elapsed', track_weather: 'sensor.f1_track_weather',
       race_control: 'sensor.f1_officials_race_control', top_three: ['sensor.f1_drivers_top_three_p1', 'sensor.f1_drivers_top_three_p2', 'sensor.f1_drivers_top_three_p3'],
       driver_positions: 'sensor.f1_driver_positions',
       season_calendar: 'calendar.f1_season_calendar',
@@ -593,6 +594,8 @@ class PitWallCard extends HTMLElement {
     resolveKey(c, 'lap_count', raw, 'sensor', ['race_lap_count', 'lap_count'], true);
     resolveKey(c, 'time_remaining', raw, 'sensor', ['session_time_remaining', 'time_remaining'], true);
     resolveKey(c, 'race_control', raw, 'sensor', ['officials_race_control', 'race_control'], true);
+    resolveKey(c, 'time_elapsed', raw, 'sensor', ['session_time_elapsed', 'time_elapsed'], true);
+    resolveKey(c, 'track_weather', raw, 'sensor', ['session_track_weather', 'track_weather'], true);
     resolveKey(c, 'driver_positions', raw, 'sensor', ['drivers_driver_positions', 'driver_positions'], true);
     resolveKey(c, 'season_calendar', raw, 'calendar', ['season_calendar'], true);
     resolveKey(c, 'current_tyres', raw, 'sensor', ['drivers_current_tyres', 'current_tyres'], true);
@@ -637,7 +640,7 @@ class PitWallCard extends HTMLElement {
     const c = this._c;
     return [c.next_race, c.weather, c.track_time, c.race_week, c.season, c.season_results, c.last_race, c.driver_standings,
       c.constructor_standings, c.driver_list, c.session_status, c.current_session, c.track_status, c.safety_car, c.lap_count,
-      c.time_remaining, c.race_control, ...c.top_three, c.driver_positions, c.season_calendar, c.current_tyres, c.no_spoiler, c.token_expires,
+      c.time_remaining, c.time_elapsed, c.track_weather, c.race_control, ...c.top_three, c.driver_positions, c.season_calendar, c.current_tyres, c.no_spoiler, c.token_expires,
       c.lights.entity, c.lights.active, c.lights.toggle,
       ...Object.values(c.replay), ...Object.values(c.delay)].filter(Boolean);
   }
@@ -1020,7 +1023,10 @@ class PitWallCard extends HTMLElement {
     const c = this._c;
     const mode = this._mode();
     const live = mode !== 'idle';
-    const sp = this._spoilerInfo(now, mode);
+    const rp = this._replayCtx();
+    let sp = this._spoilerInfo(now, mode);
+    // A replay is something you chose to watch: never hide the session itself.
+    if (rp && sp.hideSession) sp = Object.assign({}, sp, { hideSession: false, active: !!(sp.hidePodium || sp.hideStandings || sp.hideSeasonRound) });
     const hideSess = sp.hideSession;
     const wk = this._weekend(now);
     const nextS = wk.find((s) => s.state === 'next' || s.state === 'live');
@@ -1030,8 +1036,8 @@ class PitWallCard extends HTMLElement {
       if (cd && nextS && !live) cd.innerHTML = this._cdHTML(nextS, now);
       if (now.getSeconds() !== 0) return;
     }
-    const raceName = this._a(c.next_race, 'race_name') || 'Next race';
-    const round = this._a(c.next_race, 'round');
+    const raceName = rp ? rp.meeting : (this._a(c.next_race, 'race_name') || 'Next race');
+    const round = rp ? rp.round : this._a(c.next_race, 'round');
     const rawTotal = (this._a(c.season, 'races') || []).length || this._v(c.season);
     const total = BAD.includes(rawTotal) ? '' : rawTotal;
     const raceWeek = this._v(c.race_week) === 'on';
@@ -1040,11 +1046,12 @@ class PitWallCard extends HTMLElement {
 
     /* scene model */
     const tt = this._a(c.track_time, 'track_datetime_local');
-    let hr = tt ? Number(String(tt).substr(11, 2)) : now.getHours();
+    let hr = rp && rp.localMin != null ? Math.floor(rp.localMin / 60) : tt ? Number(String(tt).substr(11, 2)) : now.getHours();
     const phase = hr >= 7 && hr < 17 ? 'day' : (hr >= 17 && hr < 19) || (hr >= 5 && hr < 7) ? 'dusk' : 'night';
     const wa = (k) => this._a(c.weather, k);
-    const cloud = Number(live ? wa('current_cloud_cover') : wa('race_cloud_cover')) || 0;
-    const rain = live ? (Number(wa('current_precipitation')) > 0) : (Number(wa('race_precipitation_probability')) >= 50);
+    // in a replay the forecast sensor is for the next race, so use the session's own track weather
+    const cloud = rp ? 0 : Number(live ? wa('current_cloud_cover') : wa('race_cloud_cover')) || 0;
+    const rain = rp ? Number(this._a(c.track_weather, 'rainfall')) > 0 : live ? (Number(wa('current_precipitation')) > 0) : (Number(wa('race_precipitation_probability')) >= 50);
     const track = this._v(c.track_status);
     const top = this._top3();
     let cars = '', lights = 0, lightsFlash = false, lightsGreen = false, flag = null, confetti = false, board, ticker, tickerColor = '#FFB000';
@@ -1145,17 +1152,17 @@ class PitWallCard extends HTMLElement {
       : (sp.inWindow && sp.revealed ? `<button class="pill" data-rehide="${esc(sp.key)}">${ICON.shield} Re-hide R${esc(sp.round)}</button>`
         : (sp.inWindow ? `<button class="pill warn" data-act="sheet">${ICON.shield} R${esc(sp.round)} shield armed</button>` : ''));
     const hdr = `<div class="title">PIT <i>WALL</i></div>
-      <div class="sub muted">${round ? `Round ${esc(round)}${total ? ' of ' + esc(total) : ''}` : ''}${raceWeek && !live ? ' · <b style="color:#FFD866">Race week</b>' : ''}</div>
+      <div class="sub muted">${round ? `Round ${esc(round)}${total ? ' of ' + esc(total) : ''}` : ''}${rp ? ` · <b style="color:#FF8A80">Replay${rp.year ? ' ' + esc(rp.year) : ''} ${esc(shortGP(rp.meeting))}</b>` : raceWeek && !live ? ' · <b style="color:#FFD866">Race week</b>' : ''}</div>
       <div class="sp"></div>${shieldPill}${this._replayActive() ? `<button class="pill red" data-act="sheet">${ICON.play} Replay ${esc(this._v(c.replay.status))}</button>` : ''}
       ${this._ledsPill()}
       <button class="pill" data-act="sheet">${ICON.tune} Replay &amp; delay</button>`;
 
-    const statusP = live ? this._liveStatus(mode, top, sp) : this._nextStatus(now, raceName, nextS, raceS);
-    const wkP = wk.length ? `<div class="panel" data-act="more" data-e="${esc(c.next_race)}"><h3>Race weekend<span class="sp"></span><span style="text-transform:none;letter-spacing:0;font-weight:500">${esc(this._a(c.next_race, 'circuit_locality') || '')}</span></h3>
+    const statusP = live ? this._liveStatus(mode, top, sp, rp) : this._nextStatus(now, raceName, nextS, raceS);
+    const wkP = wk.length && !rp ? `<div class="panel" data-act="more" data-e="${esc(c.next_race)}"><h3>Race weekend<span class="sp"></span><span style="text-transform:none;letter-spacing:0;font-weight:500">${esc(this._a(c.next_race, 'circuit_locality') || '')}</span></h3>
       <div class="wk" style="--n:${wk.length}">${wk.map((s) => `<div class="s ${s.state} ${s.key === 'race' ? 'race' : ''}"><span class="muted" style="${s.state === 'live' ? 'color:#fff' : ''}">${this._fmt(s.start, { weekday: 'short' })}</span><b>${esc(s.short)}</b>${s.state === 'live' ? 'LIVE' : this._fmt(s.start, { hour: 'numeric', minute: '2-digit' }).replace(':00', '').replace(' ', '').toLowerCase()}</div>`).join('')}</div></div>` : '';
     const standP = this._standings(sp);
     const podP = this._podium(sp);
-    const factsP = this._facts();
+    const factsP = rp ? this._replayFacts(rp) : this._facts();
     const seasonP = this._seasonStrip(now, sp);
 
     if (!this._slots) {
@@ -1207,7 +1214,7 @@ class PitWallCard extends HTMLElement {
         `<text x="410" y="110" font-size="14" font-weight="900" fill="#F4F4F4" font-style="italic">${esc(sess.slice(0, 14))} HIDDEN</text>` +
         `<text x="410" y="132" font-size="12" font-weight="700" fill="#A8ADBC">${esc(this._fmtShieldLeft(sp.remainingMs))} LEFT</text>`;
     } else if (live && top.length) {
-      s += `<text x="410" y="82" font-size="12" font-weight="800" fill="#E10600" letter-spacing="1">${mode === 'finished' ? 'RESULT' : 'LIVE'}</text>`;
+      s += `<text x="410" y="82" font-size="12" font-weight="800" fill="#E10600" letter-spacing="1">${mode === 'finished' ? 'RESULT' : this._replayCtx() ? 'REPLAY' : 'LIVE'}</text>`;
       top.forEach((d, i) => {
         s += `<rect x="410" y="${90 + i * 20}" width="4" height="15" fill="${d.color}"/><text x="420" y="${102 + i * 20}" font-size="13" font-weight="800" fill="#F4F4F4">${i + 1}  ${esc(d.tla)}</text>` +
           (d.lap ? `<text x="592" y="${102 + i * 20}" font-size="11.5" fill="#A8ADBC" text-anchor="end" font-family="'Courier New',monospace">${esc(d.lap)}</text>` : '');
@@ -1279,7 +1286,7 @@ class PitWallCard extends HTMLElement {
       ${bodyHTML}
       ${raceLine}${warn}</div>`;
   }
-  _liveStatus(mode, top, sp) {
+  _liveStatus(mode, top, sp, rp) {
     const c = this._c;
     const sess = this._sessName() || 'Session';
     if (sp && sp.hideSession) {
@@ -1296,14 +1303,14 @@ class PitWallCard extends HTMLElement {
     const flagTxt = { CLEAR: 'Green', YELLOW: 'Yellow flag', SC: 'Safety car', VSC: 'Virtual SC', RED: 'Red flag' }[track];
     const rc = this._v(c.race_control);
     const head = mode === 'finished' ? `<span class="flagchip" style="background:#F4F4F4;color:#14161C">🏁 Chequered</span>` :
-      `<span class="dot"></span><b style="color:#FF5A4F">${mode === 'live' ? 'LIVE' : mode === 'suspended' ? 'SUSPENDED' : mode === 'break' ? 'BREAK' : 'STARTING SOON'}</b>`;
+      `<span class="dot"></span><b style="color:#FF5A4F">${rp ? (rp.status === 'paused' ? 'REPLAY · PAUSED' : 'REPLAY') : mode === 'live' ? 'LIVE' : mode === 'suspended' ? 'SUSPENDED' : mode === 'break' ? 'BREAK' : 'STARTING SOON'}</b>`;
     const field = this._field(top);
     const hasMore = field.length > 3;
     const shown = this._towerFull ? field : field.slice(0, 3);
     const towerHTML = shown.length
       ? `${hasMore ? `<div class="tower-bar"><span class="muted" style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase">${this._towerFull ? `Timing tower (${field.length})` : 'Top 3'}</span><button class="tower-tog" data-tower-toggle="1">${this._towerFull ? 'Show Top 3' : `Full field (${field.length})`}</button></div>` : ''}<div class="tower${this._towerFull && hasMore ? ' full' : ''}">${shown.map((d, i) => `<div class="r"><span>${d.pos || (i + 1)}</span><i style="background:${d.color}"></i><span>${esc(d.tla)} <small>${esc(d.team || '')}</small></span><small>${esc(d.lap || '')}</small></div>`).join('')}</div>`
       : '<div class="line muted">Waiting for timing data…</div>';
-    return `<div class="panel status"><div class="livehead">${head}<b style="font-size:17px">${esc(sess)}</b><span class="sp" style="flex:1"></span>${flagTxt && mode !== 'finished' ? `<span class="flagchip ${esc(track)}">${esc(flagTxt)}</span>` : ''}</div>
+    return `<div class="panel status"><div class="livehead">${head}<b style="font-size:17px">${rp ? esc(shortGP(rp.meeting)) + ' ' : ''}${esc(sess)}</b><span class="sp" style="flex:1"></span>${flagTxt && mode !== 'finished' ? `<span class="flagchip ${esc(track)}">${esc(flagTxt)}</span>` : ''}</div>
       <div class="line">${lap && !BAD.includes(lap) ? `<b>Lap ${esc(lap)}${tl ? ' / ' + esc(tl) : ''}</b>` : ''}${rem ? `<span class="muted">${esc(rem)} left</span>` : ''}</div>
       ${pct ? `<div class="bar"><i style="width:${n1(pct)}%"></i></div>` : ''}
       ${towerHTML}
@@ -1379,6 +1386,24 @@ class PitWallCard extends HTMLElement {
     if (dnf != null) rows.push(['DNF rate', `${Math.round(dnf)}% recently`]);
     return `<div class="panel" data-act="more" data-e="${esc(c.weather)}"><h3>Circuit</h3><dl class="facts">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
   }
+  _replayFacts(rp) {
+    const c = this._c, tw = c.track_weather;
+    const rows = [['Replaying', `${rp.year ? rp.year + ' ' : ''}${rp.meeting}${rp.round ? ' · R' + rp.round : ''}`]];
+    if (rp.circuit) rows.push(['Circuit', rp.circuit]);
+    if (rp.localMin != null) {
+      const h = Math.floor(rp.localMin / 60), mi = rp.localMin % 60;
+      rows.push(['Track time', `${(h % 12) || 12}:${String(mi).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'} local`]);
+    }
+    const air = Number(this._a(tw, 'air_temperature')), trk = Number(this._a(tw, 'track_temperature'));
+    if (!isNaN(air) && this._ok(tw)) {
+      const useC = this._useCelsius();
+      const t = (v) => (useC ? `${Math.round(v)}°C` : `${cToF(v)}°F`);
+      rows.push(['Conditions', `Air ${t(air)}${!isNaN(trk) ? ' · track ' + t(trk) : ''}${Number(this._a(tw, 'rainfall')) > 0 ? ' · rain' : ''}`]);
+      const ws = Number(this._a(tw, 'wind_speed'));
+      if (!isNaN(ws)) rows.push(['Wind', useC ? `${kmh(ws)} km/h` : `${mph(ws)} mph`]);
+    }
+    return `<div class="panel" data-act="more" data-e="${esc(tw)}"><h3>Circuit<span class="sp"></span><span style="text-transform:none;letter-spacing:0;font-weight:500;color:#FF8A80">Replay</span></h3><dl class="facts">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
+  }
   _seasonStrip(now, sp) {
     const c = this._c;
     const races = this._a(c.season, 'races') || [];
@@ -1421,6 +1446,43 @@ class PitWallCard extends HTMLElement {
       return { ps: ts ? Math.min(ps, ts) : ps, ts };
     }
     return { ps: sPos, ts: sTot };
+  }
+  // While a replay is running, f1_sensor feeds the archived session into the
+  // live sensors, but next_race / track_time / weather still describe the
+  // upcoming race. Work out which race is actually on screen and its local time.
+  _replayCtx() {
+    const c = this._c;
+    const rs = this._v(c.replay.status);
+    if (!['playing', 'paused', 'seeking', 'buffering'].includes(rs)) return null;
+    const pick = (k) => this._a(c.session_status, k) || this._a(c.current_session, k);
+    let meeting = pick('meeting_name');
+    if (!meeting) meeting = String(this._a(c.replay.status, 'selected_session') || '').split(' - ')[0];
+    if (!meeting) return null;
+    const races = this._a(c.season, 'races') || [];
+    const loc = String(pick('meeting_location') || '').toLowerCase();
+    const race = races.find((r) => r.raceName === meeting) ||
+      (loc ? races.find((r) => r.Circuit && r.Circuit.Location && String(r.Circuit.Location.locality || '').toLowerCase() === loc) : null) || null;
+    const year = Number(this._a(c.replay.status, 'selected_session_year')) || null;
+    const curSeason = Number(this._a(c.season, 'season')) || null;
+    const sameSeason = !year || !curSeason || year === curSeason;
+    // local wall-clock time at the track: scheduled session start (local) + time elapsed
+    let localMin = null;
+    const st = String(pick('start') || '');
+    const m = st.match(/T(\d{2}):(\d{2})/);
+    if (m) {
+      localMin = Number(m[1]) * 60 + Number(m[2]);
+      const el = String(this._v(c.time_elapsed) || '').match(/^(\d+):(\d{2}):(\d{2})$/);
+      if (el) localMin += Number(el[1]) * 60 + Number(el[2]);
+      localMin = ((localMin % 1440) + 1440) % 1440;
+    }
+    return {
+      meeting, year, race: sameSeason ? race : null,
+      round: sameSeason && race ? race.round : null,
+      circuit: (race && race.Circuit && race.Circuit.circuitName) || pick('circuit_short_name') || '',
+      country: (race && race.country_code) || '',
+      outline: sameSeason && race ? race.circuit_outline_url : null,
+      localMin, status: rs,
+    };
   }
   _replayActive() { const s = this._v(this._c.replay.status); return s && !['idle', 'unavailable', 'unknown'].includes(s); }
   _ledsPill() {
