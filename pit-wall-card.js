@@ -1,4 +1,4 @@
-/* pit-wall-card v1.9.0
+/* pit-wall-card v1.9.1
  * A playful illustrated F1 card: a little floodlit circuit scene where the
  * start lights fill up as race weekend gets closer, the championship top three
  * wait on the grid in team colours, and during a live session (or replay) the
@@ -17,7 +17,7 @@
  * All artwork is original and drawn in code as SVG. Built for the f1_sensor
  * integration (Nicxe/f1_sensor) entity layout.
  */
-const PWC_VERSION = '1.9.0';
+const PWC_VERSION = '1.9.1';
 const PWC_REVEAL_KEY = 'pwc_revealed_rounds_v1';
 const PWC_SHIELD_KEY = 'pwc_shield_enabled_v1';
 const PWC_DELAY_KEY = 'pwc_shield_hours_v1';
@@ -485,6 +485,8 @@ const ICON = {
 };
 
 /* ---------- card ---------- */
+const fmtHMS = (sec) => { const t = Math.max(0, Math.floor(Number(sec) || 0)); const p = (n) => String(n).padStart(2, '0'); return `${p(Math.floor(t / 3600))}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}`; };
+
 class PitWallCard extends HTMLElement {
   setConfig(config) {
     const d = {
@@ -526,6 +528,7 @@ class PitWallCard extends HTMLElement {
       refresh: 'button.f1_replay_refresh_sessions', load: 'button.f1_replay_load', play: 'button.f1_replay_play',
       pause: 'button.f1_replay_pause', stop: 'button.f1_replay_stop', back: 'button.f1_replay_back_30',
       forward: 'button.f1_replay_forward_30', skip_script: 'script.f1_replay_skip_forward',
+      player: 'media_player.f1_replay_player',
     }, (config || {}).replay || {});
     this._c.delay = Object.assign({
       value: 'number.f1_live_delay', reference: 'select.f1_live_delay_reference',
@@ -613,6 +616,7 @@ class PitWallCard extends HTMLElement {
     resolveKey(c.replay, 'stop', rr, 'button', ['replay_stop'], true);
     resolveKey(c.replay, 'back', rr, 'button', ['replay_back_30'], true);
     resolveKey(c.replay, 'forward', rr, 'button', ['replay_forward_30'], true);
+    resolveKey(c.replay, 'player', rr, 'media_player', ['replay_player'], true);
     const rd = raw.delay || {};
     resolveKey(c.delay, 'value', rd, 'number', ['live_delay'], true);
     resolveKey(c.delay, 'reference', rd, 'select', ['live_delay_reference'], true);
@@ -1399,6 +1403,25 @@ class PitWallCard extends HTMLElement {
         return `<div class="rd ${cls} ${r.Sprint ? 'sprint' : ''}" title="${esc(r.raceName)}${hidden ? ' · Results hidden (48h shield)' : w ? ' · ' + esc(w.tla) : ''}" style="${w ? `--c:${col};--i:${ink(col)}` : ''}"><span class="o">${esc(r.round)}</span><span class="${hidden || w ? 'w' : 'cc'}">${esc(hidden ? '?' : w ? w.tla : String(r.country_code && r.country_code !== 'None' ? r.country_code : '').toUpperCase() || '·')}</span></div>`;
       }).join('')}</div></div>`;
   }
+  // Live replay position. The status sensor's playback_position_s only changes
+  // when the replay state changes (seek, pause), so during normal playback it
+  // goes stale. The replay media_player reports media_position with a
+  // timestamp; extrapolate from it while playing so the bar keeps moving.
+  _replayPos() {
+    const r = this._c.replay;
+    const sTot = Number(this._a(r.status, 'playback_total_s')) || 0;
+    const sPos = Number(this._a(r.status, 'playback_position_s')) || 0;
+    const pl = this._st(r.player);
+    if (pl && pl.attributes && pl.attributes.media_position != null) {
+      const a = pl.attributes;
+      const ts = Number(a.media_duration) || sTot;
+      let ps = Number(a.media_position) || 0;
+      const at = Date.parse(a.media_position_updated_at || '');
+      if (pl.state === 'playing' && !isNaN(at)) ps += Math.max(0, (Date.now() - at) / 1000);
+      return { ps: ts ? Math.min(ps, ts) : ps, ts };
+    }
+    return { ps: sPos, ts: sTot };
+  }
   _replayActive() { const s = this._v(this._c.replay.status); return s && !['idle', 'unavailable', 'unknown'].includes(s); }
   _ledsPill() {
     const l = this._c.lights || {};
@@ -1415,8 +1438,10 @@ class PitWallCard extends HTMLElement {
   _renderSheet() {
     const c = this._c, r = c.replay, d = c.delay;
     const rs = this._v(r.status) || 'unavailable';
-    const pos = this._a(r.status, 'playback_position_formatted'), tot = this._a(r.status, 'playback_total_formatted');
-    const ps = Number(this._a(r.status, 'playback_position_s')), ts = Number(this._a(r.status, 'playback_total_s'));
+    const { ps, ts } = this._replayPos();
+    const pos = ts ? fmtHMS(ps) : '', tot = ts ? fmtHMS(ts) : '';
+    // Transport buttons do nothing until the session is downloaded and ready.
+    const busy = ['loading', 'selected', 'idle', 'unavailable', 'unknown'].includes(rs);
     const dl = this._a(r.status, 'download_progress');
     const sessOpts = this._a(r.session, 'options') || [];
     const yearOpts = this._a(r.year, 'options') || [];
@@ -1428,15 +1453,16 @@ class PitWallCard extends HTMLElement {
     const delayH = Number(this._shieldHours) || 48;
     const delayLbl = this._delayLabel(delayH);
     const sel = (e, opts) => `<select data-sel="${esc(e)}">${opts.map((o) => `<option ${o === this._v(e) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
-    const btn = (e, icon, label, cls = '') => this._st(e) ? `<button class="b ${cls}" data-press="${esc(e)}">${icon || ''}${esc(label)}</button>` : '';
+    const btn = (e, icon, label, cls = '', off = false) => this._st(e) ? `<button class="b ${cls}" data-press="${esc(e)}"${off ? ' disabled' : ''}>${icon || ''}${esc(label)}</button>` : '';
     const html = `<div class="box">
       <div class="bh"><b>Replay &amp; live delay</b><button class="x" data-act="close">✕</button></div>
       <div class="sec"><h4>Replay<span class="sp"></span><span style="text-transform:none;letter-spacing:0">${esc(rs)}${dl && dl < 100 && rs !== 'idle' ? ` · ${Math.round(dl)}%` : ''}</span></h4>
         <div class="btns" style="margin-bottom:8px">${yearOpts.length ? sel(r.year, yearOpts) : ''}${btn(r.refresh, ICON.refresh, 'Refresh')}</div>
         <div class="btns" style="margin-bottom:8px">${sessOpts.length ? sel(r.session, sessOpts) : ''}${btn(r.load, ICON.load, 'Load', 'pri')}</div>
         ${ts ? `<div class="bar"><i style="width:${n1((ps / ts) * 100)}%"></i></div><p>${esc(pos || '')} / ${esc(tot || '')}</p>` : ''}
-        <div class="btns" style="margin-top:8px">${btn(r.back, ICON.back, '30s')}${btn(r.play, ICON.play, 'Play', 'pri')}${btn(r.pause, ICON.pause, 'Pause')}${btn(r.stop, ICON.stop, 'Stop')}${btn(r.forward, ICON.fwd, '30s')}</div>
-        ${this._st(r.skip_script) ? `<div class="btns" style="margin-top:8px">${[[1, 2], [5, 10], [10, 20], [20, 40]].map(([mn, pr]) => `<button class="b" data-skip="${pr}">${ICON.fwd}+${mn} min</button>`).join('')}</div>` : ''}
+        <div class="btns" style="margin-top:8px">${btn(r.back, ICON.back, '30s', '', busy)}${btn(r.play, ICON.play, 'Play', 'pri', busy || rs === 'playing')}${btn(r.pause, ICON.pause, 'Pause', '', busy || rs !== 'playing')}${btn(r.stop, ICON.stop, 'Stop', '', busy)}${btn(r.forward, ICON.fwd, '30s', '', busy)}</div>
+        ${rs === 'loading' ? `<p>Loading the session${dl ? ` (${Math.round(dl)}%)` : ''}. Play works once it says ready.</p>` : ''}
+        ${this._st(r.skip_script) ? `<div class="btns" style="margin-top:8px">${[[1, 2], [5, 10], [10, 20], [20, 40]].map(([mn, pr]) => `<button class="b" data-skip="${pr}"${busy ? ' disabled' : ''}>${ICON.fwd}+${mn} min</button>`).join('')}</div>` : ''}
       </div>
       <div class="sec"><h4>Live delay</h4>
         <div class="num"><button class="b" data-delay="-5">−5</button><button class="b" data-delay="-1">−1</button><b>${BAD.includes(delay) ? '--' : esc(Math.round(Number(delay)))}s</b><button class="b" data-delay="1">+1</button><button class="b" data-delay="5">+5</button></div>
