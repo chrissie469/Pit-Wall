@@ -1,4 +1,4 @@
-/* pit-wall-card v1.10.0
+/* pit-wall-card v1.10.1
  * A playful illustrated F1 card: a little floodlit circuit scene where the
  * start lights fill up as race weekend gets closer, the championship top three
  * wait on the grid in team colours, and during a live session (or replay) the
@@ -17,7 +17,7 @@
  * All artwork is original and drawn in code as SVG. Built for the f1_sensor
  * integration (Nicxe/f1_sensor) entity layout.
  */
-const PWC_VERSION = '1.10.0';
+const PWC_VERSION = '1.10.1';
 const PWC_REVEAL_KEY = 'pwc_revealed_rounds_v1';
 const PWC_SHIELD_KEY = 'pwc_shield_enabled_v1';
 const PWC_DELAY_KEY = 'pwc_shield_hours_v1';
@@ -921,6 +921,24 @@ class PitWallCard extends HTMLElement {
     if (!BAD.includes(a)) return String(a).trim();
     return '';
   }
+  // Q1/Q2/Q3 (or SQ1/SQ2/SQ3) during qualifying, '' otherwise. f1_sensor 6.3+
+  // exposes the part on current_session / session_time_remaining (session_part)
+  // and driver_positions (current_qualifying_part); it also works in replays.
+  _qualiPart(sess) {
+    const name = sess != null ? sess : this._sessName();
+    if (!/qualifying|shootout/i.test(name || '')) return '';
+    const c = this._c;
+    const cand = [this._a(c.current_session, 'session_part'), this._a(c.time_remaining, 'session_part'),
+      this._a(c.driver_positions, 'current_qualifying_part')];
+    const n = cand.map(Number).find((v) => v >= 1 && v <= 3);
+    if (!n) return '';
+    return `${/sprint|shootout/i.test(name) ? 'SQ' : 'Q'}${n}`;
+  }
+  _sessLabel(sess) {
+    const name = sess != null ? sess : this._sessName();
+    const part = this._qualiPart(name);
+    return part ? `${name} · ${part}` : name;
+  }
   _isPractice(name) {
     return /^(practice\s*[123]|fp[123])$/i.test(String(name || '').trim());
   }
@@ -1109,11 +1127,12 @@ class PitWallCard extends HTMLElement {
         if (mode === 'finished') {
           flag = 'chequered'; confetti = true; cars = gridCars(top.length ? top : this._lastPodium());
         }
-        board = [ (sess ? (sess === 'Race' ? 'RACE' : sess === 'Qualifying' ? 'QUALI' : sess.replace('Practice ', 'FP').replace('Sprint Qualifying', 'SQ').toUpperCase()) : 'LIVE'),
+        const qp = this._qualiPart(sess);
+        board = [ qp || (sess ? (sess === 'Race' ? 'RACE' : sess === 'Qualifying' ? 'QUALI' : sess.replace('Practice ', 'FP').replace('Sprint Qualifying', 'SQ').toUpperCase()) : 'LIVE'),
           lap && !BAD.includes(lap) ? `L${lap}${tl ? '/' + tl : ''}` : (this._ok(c.time_remaining) ? this._boardLeft(Number(this._a(c.time_remaining, 'value_seconds')) * 1000 || 0).replace('-', '') : '--'),
           top[0] ? `P1 ${top[0].tla}` : shortName.slice(0, 8)];
         const rc = this._v(c.race_control);
-        ticker = (!BAD.includes(rc) ? `RACE CONTROL: ${rc}` : `${(sess || 'SESSION').toUpperCase()} LIVE · ${shortName}`);
+        ticker = (!BAD.includes(rc) ? `RACE CONTROL: ${rc}` : `${(this._sessLabel(sess) || 'SESSION').toUpperCase()} LIVE · ${shortName}`);
         if (mode === 'finished') {
           ticker = `CHEQUERED FLAG · ${shortName}${top[0] ? ' · WINNER ' + top[0].tla : ''}`;
         }
@@ -1310,7 +1329,7 @@ class PitWallCard extends HTMLElement {
     const towerHTML = shown.length
       ? `${hasMore ? `<div class="tower-bar"><span class="muted" style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase">${this._towerFull ? `Timing tower (${field.length})` : 'Top 3'}</span><button class="tower-tog" data-tower-toggle="1">${this._towerFull ? 'Show Top 3' : `Full field (${field.length})`}</button></div>` : ''}<div class="tower${this._towerFull && hasMore ? ' full' : ''}">${shown.map((d, i) => `<div class="r"><span>${d.pos || (i + 1)}</span><i style="background:${d.color}"></i><span>${esc(d.tla)} <small>${esc(d.team || '')}</small></span><small>${esc(d.lap || '')}</small></div>`).join('')}</div>`
       : '<div class="line muted">Waiting for timing data…</div>';
-    return `<div class="panel status"><div class="livehead">${head}<b style="font-size:17px">${rp ? esc(shortGP(rp.meeting)) + ' ' : ''}${esc(sess)}</b><span class="sp" style="flex:1"></span>${flagTxt && mode !== 'finished' ? `<span class="flagchip ${esc(track)}">${esc(flagTxt)}</span>` : ''}</div>
+    return `<div class="panel status"><div class="livehead">${head}<b style="font-size:17px">${rp ? esc(shortGP(rp.meeting)) + ' ' : ''}${esc(this._sessLabel(sess))}</b><span class="sp" style="flex:1"></span>${flagTxt && mode !== 'finished' ? `<span class="flagchip ${esc(track)}">${esc(flagTxt)}</span>` : ''}</div>
       <div class="line">${lap && !BAD.includes(lap) ? `<b>Lap ${esc(lap)}${tl ? ' / ' + esc(tl) : ''}</b>` : ''}${rem ? `<span class="muted">${esc(rem)} left</span>` : ''}</div>
       ${pct ? `<div class="bar"><i style="width:${n1(pct)}%"></i></div>` : ''}
       ${towerHTML}
