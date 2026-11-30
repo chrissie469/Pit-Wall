@@ -1,4 +1,4 @@
-/* pit-wall-card v1.10.1
+/* pit-wall-card v1.10.2
  * A playful illustrated F1 card: a little floodlit circuit scene where the
  * start lights fill up as race weekend gets closer, the championship top three
  * wait on the grid in team colours, and during a live session (or replay) the
@@ -17,7 +17,7 @@
  * All artwork is original and drawn in code as SVG. Built for the f1_sensor
  * integration (Nicxe/f1_sensor) entity layout.
  */
-const PWC_VERSION = '1.10.1';
+const PWC_VERSION = '1.10.2';
 const PWC_REVEAL_KEY = 'pwc_revealed_rounds_v1';
 const PWC_SHIELD_KEY = 'pwc_shield_enabled_v1';
 const PWC_DELAY_KEY = 'pwc_shield_hours_v1';
@@ -1125,7 +1125,7 @@ class PitWallCard extends HTMLElement {
           lights = 0;
         }
         if (mode === 'finished') {
-          flag = 'chequered'; confetti = true; cars = gridCars(top.length ? top : this._lastPodium());
+          flag = 'chequered'; confetti = true; cars = gridCars(top.length ? top : (sp.hidePodium ? this._mysteryCars() : this._lastPodium()));
         }
         const qp = this._qualiPart(sess);
         board = [ qp || (sess ? (sess === 'Race' ? 'RACE' : sess === 'Qualifying' ? 'QUALI' : sess.replace('Practice ', 'FP').replace('Sprint Qualifying', 'SQ').toUpperCase()) : 'LIVE'),
@@ -1154,7 +1154,7 @@ class PitWallCard extends HTMLElement {
       if (!sp.hidePodium && lastWin) parts.push(`LAST TIME OUT: ${(this._a(c.last_race, 'race_name') || '').toUpperCase()} WON BY ${(lastWin.driver || lastWin.Driver || {}).familyName || ''}`.toUpperCase());
       if (!sp.hideStandings) {
         const champ = (this._a(c.driver_standings, 'driver_standings') || [])[0];
-        if (champ) parts.push(`CHAMPIONSHIP LEADER ${champ.Driver.familyName.toUpperCase()} ${champ.points} PTS`);
+        if (champ && champ.Driver && champ.Driver.familyName) parts.push(`CHAMPIONSHIP LEADER ${String(champ.Driver.familyName).toUpperCase()} ${champ.points} PTS`);
       }
       if (sp.hidePodium || sp.hideStandings) {
         parts.push(`SPOILER SHIELD ACTIVE · ${shortGP(sp.raceName).toUpperCase()} RESULTS REVEAL IN ${this._fmtShieldLeft(sp.remainingMs).toUpperCase()}`);
@@ -1170,7 +1170,7 @@ class PitWallCard extends HTMLElement {
       ? `<button class="pill warn" data-act="sheet">${ICON.shield} Shield · ${esc(this._fmtShieldLeft(sp.remainingMs))}</button>`
       : (sp.inWindow && sp.revealed ? `<button class="pill" data-rehide="${esc(sp.key)}">${ICON.shield} Re-hide R${esc(sp.round)}</button>`
         : (sp.inWindow ? `<button class="pill warn" data-act="sheet">${ICON.shield} R${esc(sp.round)} shield armed</button>` : ''));
-    const hdr = `<div class="title">PIT <i>WALL</i></div>
+    const hdr = `<div class="title" title="Pit Wall Card v${PWC_VERSION}">PIT <i>WALL</i></div>
       <div class="sub muted">${round ? `Round ${esc(round)}${total ? ' of ' + esc(total) : ''}` : ''}${rp ? ` · <b style="color:#FF8A80">Replay${rp.year ? ' ' + esc(rp.year) : ''} ${esc(shortGP(rp.meeting))}</b>` : raceWeek && !live ? ' · <b style="color:#FFD866">Race week</b>' : ''}</div>
       <div class="sp"></div>${shieldPill}${this._replayActive() ? `<button class="pill red" data-act="sheet">${ICON.play} Replay ${esc(this._v(c.replay.status))}</button>` : ''}
       ${this._ledsPill()}
@@ -1206,9 +1206,10 @@ class PitWallCard extends HTMLElement {
   }
   _champTop() {
     return (this._a(this._c.driver_standings, 'driver_standings') || []).slice(0, 3).map((r) => {
-      const tla = r.Driver.code, d = this._drv(tla, r.Constructors && r.Constructors[0] && r.Constructors[0].constructorId);
-      return { tla, color: d.color, num: d.num || r.Driver.permanentNumber };
-    });
+      const drv = (r && r.Driver) || {};
+      const tla = drv.code || '', d = this._drv(tla, r && r.Constructors && r.Constructors[0] && r.Constructors[0].constructorId);
+      return { tla, color: d.color, num: d.num || drv.permanentNumber || '' };
+    }).filter((x) => x.tla);
   }
   _lastPodium() {
     return (this._a(this._c.last_race, 'results') || []).slice(0, 3).map((r) => {
@@ -1345,23 +1346,25 @@ class PitWallCard extends HTMLElement {
     if (this._tab === 'drivers') {
       const ds = this._a(c.driver_standings, 'driver_standings') || [];
       const lead = Number(ds[0] && ds[0].points) || 1;
-      rows = ds.slice(0, n).map((r) => {
+      rows = ds.filter(Boolean).slice(0, n).map((r) => {
         const con = r.Constructors && r.Constructors[0];
-        const d = this._drv(r.Driver.code, con && con.constructorId);
+        const drv = r.Driver || {};
+        const d = this._drv(drv.code, con && con.constructorId);
         const p = Number(r.points);
         return `<div class="r" data-act="more" data-e="${esc(c.driver_standings)}"><span class="p">${esc(r.position)}</span><i class="sw" style="background:${d.color}"></i>
-          <span class="nm"><b>${esc(r.Driver.givenName.split(' ')[0])} ${esc(r.Driver.familyName)}</b><span class="tr"><i style="width:${n1((p / lead) * 100)}%;background:${d.color}"></i></span></span>
+          <span class="nm"><b>${esc(String(drv.givenName || '').split(' ')[0])} ${esc(drv.familyName || drv.code || '')}</b><span class="tr"><i style="width:${n1((p / lead) * 100)}%;background:${d.color}"></i></span></span>
           <span class="pt">${esc(r.points)}<small>${r.position === '1' ? `${esc(r.wins)} wins` : '−' + (lead - p)}</small></span></div>`;
       }).join('');
     } else {
       const cs = this._a(c.constructor_standings, 'constructor_standings') || [];
       const lead = Number(cs[0] && cs[0].points) || 1;
       const t = this._teams();
-      rows = cs.slice(0, n).map((r) => {
-        const col = t.byTeam[r.Constructor.constructorId] || '#888';
+      rows = cs.filter(Boolean).slice(0, n).map((r) => {
+        const con = r.Constructor || {};
+        const col = t.byTeam[con.constructorId] || '#888';
         const p = Number(r.points);
         return `<div class="r" data-act="more" data-e="${esc(c.constructor_standings)}"><span class="p">${esc(r.position)}</span><i class="sw" style="background:${col}"></i>
-          <span class="nm"><b>${esc(r.Constructor.name.replace(/ F1 Team$/, ''))}</b><span class="tr"><i style="width:${n1((p / lead) * 100)}%;background:${col}"></i></span></span>
+          <span class="nm"><b>${esc(String(con.name || con.constructorId || '').replace(/ F1 Team$/, ''))}</b><span class="tr"><i style="width:${n1((p / lead) * 100)}%;background:${col}"></i></span></span>
           <span class="pt">${esc(r.points)}<small>${r.position === '1' ? `${esc(r.wins)} wins` : '−' + (lead - p)}</small></span></div>`;
       }).join('');
     }
@@ -1536,7 +1539,7 @@ class PitWallCard extends HTMLElement {
     const sel = (e, opts) => `<select data-sel="${esc(e)}">${opts.map((o) => `<option ${o === this._v(e) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
     const btn = (e, icon, label, cls = '', off = false) => this._st(e) ? `<button class="b ${cls}" data-press="${esc(e)}"${off ? ' disabled' : ''}>${icon || ''}${esc(label)}</button>` : '';
     const html = `<div class="box">
-      <div class="bh"><b>Replay &amp; live delay</b><button class="x" data-act="close">✕</button></div>
+      <div class="bh"><b>Replay &amp; live delay</b><span class="muted" style="font-size:11px;font-weight:600;margin-left:8px;opacity:.7">Pit Wall v${PWC_VERSION}</span><span style="flex:1"></span><button class="x" data-act="close">✕</button></div>
       <div class="sec"><h4>Replay<span class="sp"></span><span style="text-transform:none;letter-spacing:0">${esc(rs)}${dl && dl < 100 && rs !== 'idle' ? ` · ${Math.round(dl)}%` : ''}</span></h4>
         <div class="btns" style="margin-bottom:8px">${yearOpts.length ? sel(r.year, yearOpts) : ''}${btn(r.refresh, ICON.refresh, 'Refresh')}</div>
         <div class="btns" style="margin-bottom:8px">${sessOpts.length ? sel(r.session, sessOpts) : ''}${btn(r.load, ICON.load, 'Load', 'pri')}</div>
